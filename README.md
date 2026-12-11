@@ -2,6 +2,18 @@
 
 Parse H.264 bitstreams and decode video frames.
 
+## Capabilities
+
+Install with `daomai install tigr-h264`. Imports: [`h264_bits` and 12 other entry points](MODULE_MAP.md#public-entry-points). No external Tigr packages. See the [consumer example](#import-after-installation).
+
+| Task | Public API | Source owner |
+| --- | --- | --- |
+| Read RBSP bits, decode Exp-Golomb codes and split Annex B NAL units | `BitReader`, `br_u`, `br_ue`, `annexb_split` from `h264_bits` | `h264/bitstream/reader.tg` |
+| Write escaped NAL units and inspect SPS, PPS and video metadata | `bw_emit_nal`, `parse_sps`, `parse_pps`, `h264_scan_stream` | `h264/bitstream/writer.tg`, `h264/bitstream/parameters.tg`, `h264/bitstream/inspection.tg` |
+| Decode NAL units and export planar I420 or RGB frames | `H264Decoder`, `h264_decode_nal`, `h264_frame_i420`, `h264_frame_rgb` | `h264/decode/state.tg`, `h264/decode/decoder.tg`, `h264/decode/output.tg` |
+
+The bitstream fixture runs on Windows x64 and Linux x64. The frame decoder supports a subset of H.264 and reports unsupported bitstream features. It handles decode-order output without B-slice reordering. The writer emits syntax and NAL units.
+
 ## Install
 
 Run from the consumer project's directory.
