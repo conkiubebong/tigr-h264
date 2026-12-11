@@ -1,0 +1,78 @@
+# tigr-h264 / h264_vectest.tg  (test support only)
+#
+# Decode an Annex-B file and compare every picture with a raw yuv420p file
+# produced by an independent decoder (the oracle). Used by test_oracle.tg,
+# test_oracle_big.tg and test_sample.tg.
+
+import fs
+from h264_bits import annexb_split
+from h264_state import H264Decoder, H264_PICTURE
+from h264_decoder import h264_init, h264_decode_nal
+from h264_output import h264_compare_i420, h264_frame_size_i420
+from h264_test import TestCtx, check_eq, check_true
+
+def read_count(path: str) -> int:
+    """Parse the decimal number stored in a small text file."""
+    data: list[int] = fs.read_bytes(path)
+    n = 0
+    for b in data:
+        if b >= 48 and b <= 57:
+            n = n * 10 + (b - 48)
+    return n
+
+def two_digits(i: int) -> str:
+    if i < 10:
+        return "0" + str(i)
+    return str(i)
+
+def print_stats(d: H264Decoder):
+    print("  pictures " + str(d.pictures) + ", slices " + str(d.st_slices) + ", MB: I4x4 " + str(d.st_i4) + " I16x16 " + str(d.st_i16) + " I_PCM " + str(d.st_ipcm) + " P16x16 " + str(d.st_p16) + " P16x8 " + str(d.st_p16x8) + " P8x16 " + str(d.st_p8x16) + " P8x8 " + str(d.st_p8x8) + " skip " + str(d.st_skip))
+    print("  sub-MB 8x8 " + str(d.st_sub[0]) + " 8x4 " + str(d.st_sub[1]) + " 4x8 " + str(d.st_sub[2]) + " 4x4 " + str(d.st_sub[3]) + ", max ref_idx " + str(d.st_max_ref) + ", list modifications " + str(d.st_reorder) + ", MMCO " + str(d.st_mmco) + ", fractional-MV blocks " + str(d.st_frac_mv))
+
+def compare_stream(t: TestCtx, name: str, h264_path: str, yuv_path: str, verbose: int) -> int:
+    """Decode h264_path, compare each picture with yuv_path. Adds two checks
+    to `t` (all pictures identical; picture count equals the oracle's).
+    Returns the number of pictures decoded."""
+    data: list[int] = fs.read_bytes(h264_path)
+    ref: list[int] = fs.read_bytes(yuv_path)
+    starts: list[int] = []
+    ends: list[int] = []
+    n = annexb_split(data, starts, ends)
+    d = H264Decoder()
+    h264_init(d)
+    off = 0
+    bad_frames = 0
+    errors = 0
+    i = 0
+    while i < n:
+        rc = h264_decode_nal(d, data, starts[i], ends[i])
+        if rc == H264_PICTURE:
+            bad = h264_compare_i420(d, ref, off)
+            if bad != 0:
+                bad_frames = bad_frames + 1
+                if bad_frames <= 3:
+                    print("  " + name + ": picture " + str(d.pictures - 1) + " differs in " + str(bad) + " samples")
+            off = off + h264_frame_size_i420(d)
+        elif rc < 0:
+            errors = errors + 1
+            if errors <= 3:
+                print("  " + name + ": NAL " + str(i) + " error " + str(0 - rc) + ": " + d.err_msg)
+        i = i + 1
+    check_true(t, name + ": every picture bit-exact (" + str(d.pictures) + " pictures, " + str(bad_frames) + " differ, " + str(errors) + " errors)", bad_frames == 0 and errors == 0 and d.pictures > 0)
+    check_eq(t, name + ": oracle bytes consumed", off, len(ref))
+    if verbose != 0:
+        print("  " + name + ": " + str(d.pictures) + " pictures " + str(d.out_width) + "x" + str(d.out_height) + ", " + str(bad_frames) + " differ")
+        print_stats(d)
+    return d.pictures
+
+def compare_set(t: TestCtx, dir: str, verbose: int) -> int:
+    """Run compare_stream over <dir>/v00 .. v<count-1>. Returns the total
+    number of pictures."""
+    count = read_count(dir + "/count.txt")
+    total = 0
+    i = 0
+    while i < count:
+        id = "v" + two_digits(i)
+        total = total + compare_stream(t, id, dir + "/" + id + ".h264", dir + "/" + id + ".yuv", verbose)
+        i = i + 1
+    return total

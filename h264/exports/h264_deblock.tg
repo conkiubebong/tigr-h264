@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_deblock.
+from h264_state import H264Decoder, MB_I4x4, MB_I16x16, MB_IPCM, MB_P
+from h264_tables import DB_ALPHA, DB_BETA, DB_TC0_1, DB_TC0_2, DB_TC0_3, CHROMA_QP
+from h264.decode.deblock import bs_inner, clip51, db_chroma, db_luma, db_tc0, deblock_mb, deblock_picture

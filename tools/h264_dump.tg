@@ -1,0 +1,87 @@
+# tigr-h264 / h264_dump.tg
+#
+# Command-line tool: decode an Annex-B H.264 file and print selected pictures
+# as plain PPM (P3) images on standard output, one after the other, each
+# preceded by a "# picture N ..." comment line. ppm_to_png.ps1 turns that
+# output into PNG files.
+#
+#     h264_dump <file.h264> [first [count [step [matrix [full_range]]]]]
+#         first: index of the first picture to print (default 0)
+#         count: how many pictures (default 1); step: every step-th picture
+#         matrix: 601 or 709 (default 601); full_range: 0 or 1 (default 0)
+#
+# Without arguments the job is read from the text file out/dump_job.txt in
+# the current directory (the compiler build this was first written with did
+# not pass command-line arguments to programs; ppm_to_png.ps1 still uses the
+# job file, which works with either build):
+#     line 1: path of the .h264 file
+#     line 2: first, count, step, matrix, full_range separated by spaces
+
+import fs
+import sys
+from h264_bits import annexb_split
+from h264_state import H264Decoder, H264_PICTURE
+from h264_decoder import h264_init, h264_decode_nal
+from h264_output import h264_frame_rgb, print_ppm
+
+def main():
+    path = ""
+    nums: list[int] = [0, 1, 1, 601, 0]
+    args = sys.argv
+    if len(args) > 1:
+        path = args[1]
+        a = 2
+        while a < len(args) and a < 7:
+            nums[a - 2] = int(args[a])
+            a = a + 1
+    else:
+        job: list[int] = fs.read_bytes("out/dump_job.txt")
+        i = 0
+        n = len(job)
+        while i < n and job[i] != 10 and job[i] != 13:
+            path = path + chr(job[i])
+            i = i + 1
+        k = 0
+        cur = -1
+        while i < n:
+            b = job[i]
+            if b >= 48 and b <= 57:
+                if cur < 0:
+                    cur = 0
+                cur = cur * 10 + (b - 48)
+            elif cur >= 0:
+                if k < 5:
+                    nums[k] = cur
+                k = k + 1
+                cur = -1
+            i = i + 1
+        if cur >= 0 and k < 5:
+            nums[k] = cur
+    first = nums[0]
+    count = nums[1]
+    step = nums[2]
+    if step < 1:
+        step = 1
+    data: list[int] = fs.read_bytes(path)
+    starts: list[int] = []
+    ends: list[int] = []
+    nn = annexb_split(data, starts, ends)
+    d = H264Decoder()
+    h264_init(d)
+    printed = 0
+    j = 0
+    while j < nn and printed < count:
+        rc = h264_decode_nal(d, data, starts[j], ends[j])
+        if rc == H264_PICTURE:
+            idx = d.pictures - 1
+            if idx >= first and ((idx - first) % step) == 0:
+                rgb: list[int] = []
+                h264_frame_rgb(d, rgb, nums[3], nums[4])
+                print("# picture " + str(idx) + " frame_num " + str(d.out_frame_num) + " poc " + str(d.out_poc) + " idr " + str(d.out_idr))
+                print_ppm(rgb, d.out_width, d.out_height)
+                printed = printed + 1
+        elif rc < 0:
+            print("# error " + str(0 - rc) + " at NAL " + str(j) + ": " + d.err_msg)
+        j = j + 1
+
+main()

@@ -1,0 +1,266 @@
+# tigr-h264 / h264_output.tg
+#
+# Reading decoded pictures out of the decoder: cropped Y, U, V planes
+# (SPS frame cropping, 7.4.2.1.1), I420 byte order for comparison with raw
+# yuv420p files, a reference YUV -> RGB converter with selectable matrix and
+# range, and text PGM / PPM output for visual inspection.
+#
+# The output picture stays valid until the next h264_decode_nal() call.
+# Pictures come out in decoding order; for streams without B slices that is
+# the display order (out_poc is provided for callers who want to check).
+
+import fs
+from h264_state import H264Decoder
+
+MATRIX_BT601: int = 601
+MATRIX_BT709: int = 709
+
+def h264_frame_y(d: H264Decoder, out: list[int]) -> int:
+    """Append the cropped luma plane (out_width x out_height, row by row)
+    of the last decoded picture to `out`. Returns the sample count."""
+    base = d.out_slot * d.ysize
+    y = 0
+    while y < d.out_height:
+        p = base + (y + d.crop_t) * d.width + d.crop_l
+        x = 0
+        while x < d.out_width:
+            out.append(d.pool_y[p + x])
+            x = x + 1
+        y = y + 1
+    return d.out_width * d.out_height
+
+def h264_chroma_width(d: H264Decoder) -> int:
+    return (d.out_width + 1) >> 1
+
+def h264_chroma_height(d: H264Decoder) -> int:
+    return (d.out_height + 1) >> 1
+
+def h264_frame_u(d: H264Decoder, out: list[int]) -> int:
+    """Append the cropped Cb plane ((w+1)/2 x (h+1)/2)."""
+    base = d.out_slot * d.csize
+    cw = (d.out_width + 1) >> 1
+    ch = (d.out_height + 1) >> 1
+    cl = d.crop_l >> 1
+    ct = d.crop_t >> 1
+    y = 0
+    while y < ch:
+        p = base + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            out.append(d.pool_u[p + x])
+            x = x + 1
+        y = y + 1
+    return cw * ch
+
+def h264_frame_v(d: H264Decoder, out: list[int]) -> int:
+    """Append the cropped Cr plane."""
+    base = d.out_slot * d.csize
+    cw = (d.out_width + 1) >> 1
+    ch = (d.out_height + 1) >> 1
+    cl = d.crop_l >> 1
+    ct = d.crop_t >> 1
+    y = 0
+    while y < ch:
+        p = base + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            out.append(d.pool_v[p + x])
+            x = x + 1
+        y = y + 1
+    return cw * ch
+
+def h264_frame_i420(d: H264Decoder, out: list[int]) -> int:
+    """Append Y, then U, then V (raw yuv420p frame layout)."""
+    n = h264_frame_y(d, out)
+    n = n + h264_frame_u(d, out)
+    n = n + h264_frame_v(d, out)
+    return n
+
+def h264_frame_size_i420(d: H264Decoder) -> int:
+    cw = (d.out_width + 1) >> 1
+    ch = (d.out_height + 1) >> 1
+    return d.out_width * d.out_height + 2 * cw * ch
+
+def h264_compare_i420(d: H264Decoder, ref: list[int], off: int) -> int:
+    """Compare the last decoded picture with a raw yuv420p frame stored at
+    ref[off:]. Returns the number of differing samples (-1 when `ref` is too
+    short). Prints the first difference."""
+    need = h264_frame_size_i420(d)
+    if off + need > len(ref):
+        return -1
+    bad = 0
+    r = off
+    base = d.out_slot * d.ysize
+    y = 0
+    while y < d.out_height:
+        p = base + (y + d.crop_t) * d.width + d.crop_l
+        x = 0
+        while x < d.out_width:
+            if d.pool_y[p + x] != ref[r]:
+                if bad == 0:
+                    print("  first difference: Y x=" + str(x) + " y=" + str(y) + " got " + str(d.pool_y[p + x]) + " want " + str(ref[r]))
+                bad = bad + 1
+            r = r + 1
+            x = x + 1
+        y = y + 1
+    cbase = d.out_slot * d.csize
+    cw = (d.out_width + 1) >> 1
+    ch = (d.out_height + 1) >> 1
+    cl = d.crop_l >> 1
+    ct = d.crop_t >> 1
+    y = 0
+    while y < ch:
+        p = cbase + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            if d.pool_u[p + x] != ref[r]:
+                if bad == 0:
+                    print("  first difference: U x=" + str(x) + " y=" + str(y) + " got " + str(d.pool_u[p + x]) + " want " + str(ref[r]))
+                bad = bad + 1
+            r = r + 1
+            x = x + 1
+        y = y + 1
+    y = 0
+    while y < ch:
+        p = cbase + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            if d.pool_v[p + x] != ref[r]:
+                if bad == 0:
+                    print("  first difference: V x=" + str(x) + " y=" + str(y) + " got " + str(d.pool_v[p + x]) + " want " + str(ref[r]))
+                bad = bad + 1
+            r = r + 1
+            x = x + 1
+        y = y + 1
+    return bad
+
+# ---------------------------------------------------------------------------
+# YUV -> RGB reference conversion
+# ---------------------------------------------------------------------------
+
+def yuv420_to_rgb(yp: list[int], up: list[int], vp: list[int], w: int, h: int, rgb: list[int], matrix: int, full_range: int):
+    """Append w*h RGB triples (R, G, B, each 0..255) for a 4:2:0 picture
+    given as separate planes (chroma planes (w+1)/2 x (h+1)/2).
+    matrix: MATRIX_BT601 or MATRIX_BT709. full_range: 0 = limited ("video")
+    range, Y 16..235 and chroma 16..240; 1 = full range 0..255.
+    Chroma is taken from the nearest sample (no interpolation); arithmetic
+    is 16-bit fixed point with rounding to nearest."""
+    cy = 76309
+    crv = 104597
+    cgu = 25675
+    cgv = 53279
+    cbu = 132201
+    yoff = 16
+    if matrix == MATRIX_BT709:
+        crv = 117489
+        cgu = 13975
+        cgv = 34925
+        cbu = 138438
+    if full_range != 0:
+        cy = 65536
+        yoff = 0
+        if matrix == MATRIX_BT709:
+            crv = 103206
+            cgu = 12276
+            cgv = 30679
+            cbu = 121609
+        else:
+            crv = 91881
+            cgu = 22554
+            cgv = 46802
+            cbu = 116130
+    cw = (w + 1) >> 1
+    j = 0
+    while j < h:
+        crow = (j >> 1) * cw
+        i = 0
+        while i < w:
+            yy = (yp[j * w + i] - yoff) * cy + 32768
+            u = up[crow + (i >> 1)] - 128
+            v = vp[crow + (i >> 1)] - 128
+            r = (yy + crv * v) >> 16
+            g = (yy - cgu * u - cgv * v) >> 16
+            b = (yy + cbu * u) >> 16
+            if r < 0:
+                r = 0
+            elif r > 255:
+                r = 255
+            if g < 0:
+                g = 0
+            elif g > 255:
+                g = 255
+            if b < 0:
+                b = 0
+            elif b > 255:
+                b = 255
+            rgb.append(r)
+            rgb.append(g)
+            rgb.append(b)
+            i = i + 1
+        j = j + 1
+
+# ---------------------------------------------------------------------------
+# Text image output: the plain-text Netpbm formats (P2 / P3), either printed
+# to standard output or written with fs.write_text. The print_* functions
+# work with every compiler build; write_* needs fs.write_text, which the
+# build this was first written with supported only in `tigr run` (native
+# support arrived in the build of 2026-12-02 17:14).
+# ---------------------------------------------------------------------------
+
+def pgm_row(plane: list[int], off: int, n: int) -> str:
+    line = ""
+    i = 0
+    while i < n:
+        if i > 0:
+            line = line + " "
+        line = line + str(plane[off + i])
+        i = i + 1
+    return line
+
+def print_pgm(plane: list[int], w: int, h: int):
+    """Print a grey image as plain PGM (P2)."""
+    print("P2")
+    print(str(w) + " " + str(h))
+    print("255")
+    y = 0
+    while y < h:
+        print(pgm_row(plane, y * w, w))
+        y = y + 1
+
+def print_ppm(rgb: list[int], w: int, h: int):
+    """Print an RGB image (w*h triples) as plain PPM (P3)."""
+    print("P3")
+    print(str(w) + " " + str(h))
+    print("255")
+    y = 0
+    while y < h:
+        print(pgm_row(rgb, y * w * 3, w * 3))
+        y = y + 1
+
+def write_pgm(path: str, plane: list[int], w: int, h: int):
+    """Write a plain PGM (P2) file."""
+    text = "P2\n" + str(w) + " " + str(h) + "\n255\n"
+    y = 0
+    while y < h:
+        text = text + pgm_row(plane, y * w, w) + "\n"
+        y = y + 1
+    fs.write_text(path, text)
+
+def write_ppm(path: str, rgb: list[int], w: int, h: int):
+    """Write a plain PPM (P3) file."""
+    text = "P3\n" + str(w) + " " + str(h) + "\n255\n"
+    y = 0
+    while y < h:
+        text = text + pgm_row(rgb, y * w * 3, w * 3) + "\n"
+        y = y + 1
+    fs.write_text(path, text)
+
+def h264_frame_rgb(d: H264Decoder, rgb: list[int], matrix: int, full_range: int):
+    """Append the last decoded picture as RGB triples."""
+    yp: list[int] = []
+    up: list[int] = []
+    vp: list[int] = []
+    h264_frame_y(d, yp)
+    h264_frame_u(d, up)
+    h264_frame_v(d, vp)
+    yuv420_to_rgb(yp, up, vp, d.out_width, d.out_height, rgb, matrix, full_range)

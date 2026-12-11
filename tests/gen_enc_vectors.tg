@@ -1,0 +1,42 @@
+# tigr-h264 / gen_enc_vectors.tg  (test support only)
+#
+# Print every stream of the test-vector encoder as hex text:
+#     STREAM <k> <bytes>
+#     <hex, 32 bytes per line>
+#     END
+# gen_enc_vectors.ps1 turns that into out\encvec\vNN.h264 and has the oracle
+# decode each one. (Text on standard output because the compiler build this
+# was written with had no fs.write_bytes; the route works with any build.)
+
+from h264_teststreams import NUM_STREAMS, build_stream
+
+HEXD: str = "0123456789abcdef"
+
+def print_hex(data: list[int]):
+    line = ""
+    count = 0
+    for b in data:
+        line = line + HEXD[b >> 4] + HEXD[b & 15]
+        count = count + 1
+        if count == 32:
+            print(line)
+            line = ""
+            count = 0
+    if count != 0:
+        print(line)
+
+def emit(k: int):
+    data: list[int] = []
+    expect: list[int] = []
+    build_stream(k, data, expect)
+    print("STREAM " + str(k) + " " + str(len(data)))
+    print_hex(data)
+    print("END")
+
+def main():
+    k = 0
+    while k < NUM_STREAMS:
+        emit(k)
+        k = k + 1
+
+main()

@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_bits.
+from h264_tables import CLZ4, CBP_INTRA, CBP_INTER
+from h264.bitstream.reader import BitReader, annexb_split, br_align, br_bit, br_bits_left, br_byte_aligned, br_load_bytes, br_me, br_more_data, br_peek16, br_se, br_skip
+from h264.bitstream.reader import br_te, br_u, br_ue, clz16, nal_forbidden_bit, nal_ref_idc, nal_unit_type

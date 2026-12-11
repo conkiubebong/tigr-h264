@@ -1,0 +1,211 @@
+# tigr-h264 / h264_info.tg
+#
+# Stream inspection without decoding pictures: NAL unit census, the fields
+# of every SPS and PPS, slice types, and a verdict on whether the stream is
+# inside the decoder's subset (with the exact syntax element that is not).
+# Meant for scoping work when a device sends something the decoder refuses.
+
+from h264_bits import BitReader, br_load_bytes, br_ue, annexb_split, nal_unit_type, nal_ref_idc
+from h264_state import Sps, Pps, fill_zeros, unsup_name, UNSUP_NONE, UNSUP_B_SLICE, UNSUP_SP_SI, UNSUP_DATA_PARTITIONING, UNSUP_WEIGHTED_PRED
+from h264_params import parse_sps, parse_pps, sps_width, sps_height
+
+class StreamInfo:
+    """Result of h264_scan_stream()."""
+    nal_count: int
+    nal_types: list[int]        # count per nal_unit_type 0..31
+    sps_count: int
+    pps_count: int
+    bad_ps: int                 # parameter sets that failed to parse
+    slice_i: int
+    slice_p: int
+    slice_b: int
+    slice_sp_si: int
+    idr_slices: int
+    first_slices: int           # slices with first_mb_in_slice == 0 (= pictures)
+    profile_idc: int            # of the last SPS
+    constraint_flags: int
+    level_idc: int
+    width: int
+    height: int
+    coded_width: int
+    coded_height: int
+    max_num_ref_frames: int
+    poc_type: int
+    frame_mbs_only: int
+    entropy_coding_mode: int    # of the last PPS
+    num_ref_idx_default: int
+    weighted_pred: int
+    weighted_bipred_idc: int
+    deblocking_control: int
+    constrained_intra_pred: int
+    transform_8x8_mode: int
+    num_slice_groups: int
+    pic_init_qp: int
+    chroma_qp_offset: int
+    unsup: int                  # first reason found, UNSUP_NONE when decodable
+
+    def __init__(self):
+        self.nal_count = 0
+        self.nal_types = []
+        self.sps_count = 0
+        self.pps_count = 0
+        self.bad_ps = 0
+        self.slice_i = 0
+        self.slice_p = 0
+        self.slice_b = 0
+        self.slice_sp_si = 0
+        self.idr_slices = 0
+        self.first_slices = 0
+        self.profile_idc = 0
+        self.constraint_flags = 0
+        self.level_idc = 0
+        self.width = 0
+        self.height = 0
+        self.coded_width = 0
+        self.coded_height = 0
+        self.max_num_ref_frames = 0
+        self.poc_type = 0
+        self.frame_mbs_only = 1
+        self.entropy_coding_mode = 0
+        self.num_ref_idx_default = 0
+        self.weighted_pred = 0
+        self.weighted_bipred_idc = 0
+        self.deblocking_control = 0
+        self.constrained_intra_pred = 0
+        self.transform_8x8_mode = 0
+        self.num_slice_groups = 1
+        self.pic_init_qp = 0
+        self.chroma_qp_offset = 0
+        self.unsup = 0
+
+def profile_name(profile_idc: int, constraint_flags: int) -> str:
+    """Name of a profile_idc; constraint_set1_flag (bit 6) turns Baseline
+    into Constrained Baseline (A.2.1.1)."""
+    if profile_idc == 66:
+        if (constraint_flags & 64) != 0:
+            return "Constrained Baseline"
+        return "Baseline"
+    if profile_idc == 77:
+        return "Main"
+    if profile_idc == 88:
+        return "Extended"
+    if profile_idc == 100:
+        return "High"
+    if profile_idc == 110:
+        return "High 10"
+    if profile_idc == 122:
+        return "High 4:2:2"
+    if profile_idc == 244:
+        return "High 4:4:4 Predictive"
+    return "profile_idc " + str(profile_idc)
+
+def h264_scan_stream(data: list[int], info: StreamInfo, verbose: int):
+    """Fill `info` from an Annex-B stream. With verbose != 0 every SPS and
+    PPS is printed as it is met."""
+    info.nal_types = []
+    fill_zeros(info.nal_types, 32)
+    starts: list[int] = []
+    ends: list[int] = []
+    n = annexb_split(data, starts, ends)
+    info.nal_count = n
+    r = BitReader()
+    sps = Sps()
+    pps = Pps()
+    i = 0
+    while i < n:
+        hdr = data[starts[i]]
+        t = nal_unit_type(hdr)
+        info.nal_types[t] = info.nal_types[t] + 1
+        if t == 7:
+            br_load_bytes(r, data, starts[i] + 1, ends[i])
+            if parse_sps(r, sps) != 0:
+                info.bad_ps = info.bad_ps + 1
+            else:
+                info.sps_count = info.sps_count + 1
+                info.profile_idc = sps.profile_idc
+                info.constraint_flags = sps.constraint_flags
+                info.level_idc = sps.level_idc
+                info.width = sps_width(sps)
+                info.height = sps_height(sps)
+                info.coded_width = sps.mb_width * 16
+                info.coded_height = sps.mb_height * 16 * (2 - sps.frame_mbs_only)
+                info.max_num_ref_frames = sps.max_num_ref_frames
+                info.poc_type = sps.poc_type
+                info.frame_mbs_only = sps.frame_mbs_only
+                if sps.unsup != UNSUP_NONE and info.unsup == UNSUP_NONE:
+                    info.unsup = sps.unsup
+                if verbose != 0 and info.sps_count == 1:
+                    print("SPS id " + str(sps.sps_id) + ": profile_idc=" + str(sps.profile_idc) + " (" + profile_name(sps.profile_idc, sps.constraint_flags) + ") constraint_flags=" + str(sps.constraint_flags) + " level_idc=" + str(sps.level_idc))
+                    print("  size " + str(info.width) + "x" + str(info.height) + " (coded " + str(info.coded_width) + "x" + str(info.coded_height) + ", crop l/r/t/b " + str(sps.crop_left) + "/" + str(sps.crop_right) + "/" + str(sps.crop_top) + "/" + str(sps.crop_bottom) + ")")
+                    print("  chroma_format_idc=" + str(sps.chroma_format_idc) + " bit_depth=" + str(sps.bit_depth_luma) + " max_num_ref_frames=" + str(sps.max_num_ref_frames) + " log2_max_frame_num=" + str(sps.log2_max_frame_num) + " pic_order_cnt_type=" + str(sps.poc_type) + " log2_max_poc_lsb=" + str(sps.log2_max_poc_lsb))
+                    print("  frame_mbs_only_flag=" + str(sps.frame_mbs_only) + " mb_adaptive_frame_field_flag=" + str(sps.mbaff) + " direct_8x8_inference_flag=" + str(sps.direct_8x8) + " gaps_in_frame_num_value_allowed_flag=" + str(sps.gaps_allowed) + " vui_parameters_present_flag=" + str(sps.vui_present))
+        elif t == 8:
+            br_load_bytes(r, data, starts[i] + 1, ends[i])
+            if parse_pps(r, pps) != 0:
+                info.bad_ps = info.bad_ps + 1
+            else:
+                info.pps_count = info.pps_count + 1
+                info.entropy_coding_mode = pps.entropy_coding_mode
+                info.num_ref_idx_default = pps.num_ref_idx_l0_default
+                info.weighted_pred = pps.weighted_pred
+                info.weighted_bipred_idc = pps.weighted_bipred_idc
+                info.deblocking_control = pps.deblocking_control
+                info.constrained_intra_pred = pps.constrained_intra_pred
+                info.transform_8x8_mode = pps.transform_8x8_mode
+                info.num_slice_groups = pps.num_slice_groups
+                info.pic_init_qp = pps.pic_init_qp
+                info.chroma_qp_offset = pps.chroma_qp_offset
+                if pps.unsup != UNSUP_NONE and info.unsup == UNSUP_NONE:
+                    info.unsup = pps.unsup
+                if verbose != 0 and info.pps_count == 1:
+                    em = "CAVLC"
+                    if pps.entropy_coding_mode == 1:
+                        em = "CABAC"
+                    print("PPS id " + str(pps.pps_id) + " (SPS " + str(pps.sps_id) + "): entropy_coding_mode_flag=" + str(pps.entropy_coding_mode) + " (" + em + ") num_slice_groups=" + str(pps.num_slice_groups) + " num_ref_idx_l0_default_active=" + str(pps.num_ref_idx_l0_default))
+                    print("  weighted_pred_flag=" + str(pps.weighted_pred) + " weighted_bipred_idc=" + str(pps.weighted_bipred_idc) + " pic_init_qp=" + str(pps.pic_init_qp) + " chroma_qp_index_offset=" + str(pps.chroma_qp_offset) + " second_chroma_qp_index_offset=" + str(pps.chroma_qp_offset2))
+                    print("  deblocking_filter_control_present_flag=" + str(pps.deblocking_control) + " constrained_intra_pred_flag=" + str(pps.constrained_intra_pred) + " redundant_pic_cnt_present_flag=" + str(pps.redundant_pic_cnt_present) + " transform_8x8_mode_flag=" + str(pps.transform_8x8_mode))
+        elif t == 1 or t == 5:
+            br_load_bytes(r, data, starts[i] + 1, ends[i])
+            first_mb = br_ue(r)
+            st = br_ue(r) % 5
+            if first_mb == 0:
+                info.first_slices = info.first_slices + 1
+            if t == 5:
+                info.idr_slices = info.idr_slices + 1
+            if st == 0:
+                info.slice_p = info.slice_p + 1
+                if info.weighted_pred == 1 and info.unsup == UNSUP_NONE:
+                    info.unsup = UNSUP_WEIGHTED_PRED
+            elif st == 2:
+                info.slice_i = info.slice_i + 1
+            elif st == 1:
+                info.slice_b = info.slice_b + 1
+                if info.unsup == UNSUP_NONE:
+                    info.unsup = UNSUP_B_SLICE
+            else:
+                info.slice_sp_si = info.slice_sp_si + 1
+                if info.unsup == UNSUP_NONE:
+                    info.unsup = UNSUP_SP_SI
+        elif t == 2 or t == 3 or t == 4:
+            if info.unsup == UNSUP_NONE:
+                info.unsup = UNSUP_DATA_PARTITIONING
+        i = i + 1
+
+def h264_print_info(info: StreamInfo):
+    line = "NAL units: " + str(info.nal_count) + " ("
+    t = 0
+    first = True
+    while t < 32:
+        if info.nal_types[t] != 0:
+            if not first:
+                line = line + ", "
+            line = line + "type " + str(t) + " x" + str(info.nal_types[t])
+            first = False
+        t = t + 1
+    print(line + ")")
+    print("parameter sets: " + str(info.sps_count) + " SPS, " + str(info.pps_count) + " PPS, " + str(info.bad_ps) + " malformed")
+    print("slices: I " + str(info.slice_i) + ", P " + str(info.slice_p) + ", B " + str(info.slice_b) + ", SP/SI " + str(info.slice_sp_si) + "; IDR slices " + str(info.idr_slices) + "; pictures (slices starting at MB 0) " + str(info.first_slices))
+    if info.unsup == UNSUP_NONE:
+        print("verdict: inside the supported subset")
+    else:
+        print("verdict: NOT supported - " + unsup_name(info.unsup))

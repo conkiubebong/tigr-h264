@@ -1,0 +1,75 @@
+# tigr-h264 / h264_time.tg
+#
+# Decode-time measurement tool.
+#     h264_time <file.h264> [passes]
+# Without arguments the job is read from out/time_job.txt in the current
+# directory (line 1: path of an Annex-B .h264 file, line 2: number of
+# passes); bench.ps1 uses that form, which also works with compiler builds
+# that do not pass command-line arguments to programs.
+# The file is loaded and split into NAL units once, outside the timed
+# region; the timed region is h264_decode_nal() over all NAL units, with a
+# fresh decoder per pass (so frame-store allocation is included). Reading
+# the planes out (h264_output.tg) is not included.
+# Prints one line:  TIME <file> <w>x<h> pictures=<n> seconds=<s> ms_per_picture=<ms>
+
+import fs
+import sys
+import time
+from h264_bits import annexb_split
+from h264_state import H264Decoder, H264_PICTURE
+from h264_decoder import h264_init, h264_decode_nal
+
+def main():
+    path = ""
+    repeat = 0
+    args = sys.argv
+    if len(args) > 1:
+        path = args[1]
+        if len(args) > 2:
+            repeat = int(args[2])
+    else:
+        job: list[int] = fs.read_bytes("out/time_job.txt")
+        i = 0
+        n = len(job)
+        while i < n and job[i] != 10 and job[i] != 13:
+            path = path + chr(job[i])
+            i = i + 1
+        while i < n:
+            b = job[i]
+            if b >= 48 and b <= 57:
+                repeat = repeat * 10 + (b - 48)
+            i = i + 1
+    if repeat < 1:
+        repeat = 1
+    data: list[int] = fs.read_bytes(path)
+    starts: list[int] = []
+    ends: list[int] = []
+    nn = annexb_split(data, starts, ends)
+    pictures = 0
+    errors = 0
+    w = 0
+    h = 0
+    t0 = time.monotonic()
+    k = 0
+    while k < repeat:
+        d = H264Decoder()
+        h264_init(d)
+        j = 0
+        while j < nn:
+            rc = h264_decode_nal(d, data, starts[j], ends[j])
+            if rc == H264_PICTURE:
+                pictures = pictures + 1
+            elif rc < 0:
+                errors = errors + 1
+            j = j + 1
+        w = d.out_width
+        h = d.out_height
+        k = k + 1
+    t1 = time.monotonic()
+    secs = t1 - t0
+    per = 0.0
+    if pictures > 0:
+        per = secs * 1000.0 / pictures
+    print("TIME " + path + " " + str(w) + "x" + str(h) + " pictures=" + str(pictures) + " errors=" + str(errors) + " seconds=" + str(secs) + " ms_per_picture=" + str(per))
+
+main()

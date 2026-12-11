@@ -1,0 +1,32 @@
+{
+  "name": "tigr-h264",
+  "description": "Parse H.264 bitstreams and decode video frames.",
+  "latest": "v0.2.2",
+  "versions": {
+    "v0.2.2": {
+      "dependencies": {},
+      "url": "https://github.com/conkiubebong/tigr-h264/releases/download/v0.2.2/tigr-h264-v0.2.2.zip",
+      "sha256": "36329d1f0c1e6c18cb76cf6a40f380e74682dadbae2653f489bdde3d760f8412",
+      "date": "2026-12-11"
+    }
+  },
+  "imports": [
+    "h264_bits",
+    "h264_bitwriter",
+    "h264_cavlc",
+    "h264_deblock",
+    "h264_decoder",
+    "h264_info",
+    "h264_inter",
+    "h264_mb",
+    "h264_output",
+    "h264_params",
+    "h264_recon",
+    "h264_state",
+    "h264_tables"
+  ],
+  "verified_targets": [
+    "windows-x64",
+    "linux-x64"
+  ]
+}

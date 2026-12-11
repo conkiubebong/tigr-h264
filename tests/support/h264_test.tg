@@ -1,0 +1,49 @@
+# tigr-h264 / h264_test.tg  (test support only)
+#
+# Pass/fail counting for the test_*.tg scripts. `test_finish` prints the
+# summary line that run_tests.ps1 parses and then asserts, so that a failing
+# suite ends with a non-zero exit status (a failed assert exits with status
+# 70 in both modes and with every compiler build; `sys.exit` was ignored by
+# the build this was first written with).
+
+class TestCtx:
+    passed: int
+    failed: int
+
+    def __init__(self):
+        self.passed = 0
+        self.failed = 0
+
+def check_eq(t: TestCtx, name: str, got: int, want: int):
+    if got == want:
+        t.passed = t.passed + 1
+    else:
+        t.failed = t.failed + 1
+        print("FAIL " + name + ": got " + str(got) + ", want " + str(want))
+
+def check_true(t: TestCtx, name: str, cond: bool):
+    if cond:
+        t.passed = t.passed + 1
+    else:
+        t.failed = t.failed + 1
+        print("FAIL " + name)
+
+def check_list_eq(t: TestCtx, name: str, got: list[int], want: list[int]):
+    """Equal length and equal elements; reports the first difference."""
+    if len(got) != len(want):
+        t.failed = t.failed + 1
+        print("FAIL " + name + ": length " + str(len(got)) + ", want " + str(len(want)))
+        return
+    i = 0
+    n = len(got)
+    while i < n:
+        if got[i] != want[i]:
+            t.failed = t.failed + 1
+            print("FAIL " + name + ": index " + str(i) + " got " + str(got[i]) + ", want " + str(want[i]))
+            return
+        i = i + 1
+    t.passed = t.passed + 1
+
+def test_finish(t: TestCtx, suite: str):
+    print("RESULT " + suite + ": " + str(t.passed) + " passed, " + str(t.failed) + " failed")
+    assert t.failed == 0, suite + " has failing checks"

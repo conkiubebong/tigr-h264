@@ -1,0 +1,96 @@
+# tigr-h264 / h264_bitwriter.tg  (test support only)
+#
+# Bit writer used by the tests and by the test-vector encoder: fixed-length
+# and Exp-Golomb codes, RBSP trailing bits, and wrapping of an RBSP into an
+# Annex-B NAL unit with emulation prevention (7.4.1).
+
+class BitWriter:
+    """Bits are collected MSB first. `data` holds completed bytes, `cur` the
+    partial byte and `nbits` how many bits of it are filled."""
+    data: list[int]
+    cur: int
+    nbits: int
+
+    def __init__(self):
+        self.data = []
+        self.cur = 0
+        self.nbits = 0
+
+def bw_reset(w: BitWriter):
+    w.data = []
+    w.cur = 0
+    w.nbits = 0
+
+def bw_bit(w: BitWriter, b: int):
+    w.cur = (w.cur << 1) | (b & 1)
+    w.nbits = w.nbits + 1
+    if w.nbits == 8:
+        w.data.append(w.cur)
+        w.cur = 0
+        w.nbits = 0
+
+def bw_u(w: BitWriter, n: int, v: int):
+    """u(n): the n low bits of v, MSB first."""
+    i = n - 1
+    while i >= 0:
+        bw_bit(w, (v >> i) & 1)
+        i = i - 1
+
+def bw_ue(w: BitWriter, v: int):
+    """ue(v)."""
+    x = v + 1
+    n = 0
+    t = x
+    while t > 1:
+        t = t >> 1
+        n = n + 1
+    bw_u(w, n, 0)
+    bw_u(w, n + 1, x)
+
+def bw_se(w: BitWriter, v: int):
+    """se(v)."""
+    if v > 0:
+        bw_ue(w, 2 * v - 1)
+    else:
+        bw_ue(w, 0 - 2 * v)
+
+def bw_te(w: BitWriter, max_value: int, v: int):
+    """te(v) for a syntax element with range 0..max_value."""
+    if max_value > 1:
+        bw_ue(w, v)
+    elif max_value == 1:
+        bw_bit(w, 1 - v)
+
+def bw_bit_count(w: BitWriter) -> int:
+    return len(w.data) * 8 + w.nbits
+
+def bw_align_zero(w: BitWriter):
+    """Zero bits up to the next byte boundary (pcm_alignment_zero_bit)."""
+    while w.nbits != 0:
+        bw_bit(w, 0)
+
+def bw_trailing(w: BitWriter):
+    """rbsp_trailing_bits(): a one bit, then zero bits to a byte boundary."""
+    bw_bit(w, 1)
+    while w.nbits != 0:
+        bw_bit(w, 0)
+
+def bw_emit_nal(w: BitWriter, out: list[int], nal_ref_idc: int, nal_type: int):
+    """Append start code + NAL header + the writer's bytes (which must be
+    byte aligned) with emulation prevention to `out`, then reset the writer."""
+    out.append(0)
+    out.append(0)
+    out.append(0)
+    out.append(1)
+    out.append((nal_ref_idc << 5) | nal_type)
+    zeros = 0
+    for b in w.data:
+        if zeros >= 2 and b <= 3:
+            out.append(3)
+            zeros = 0
+        out.append(b)
+        if b == 0:
+            zeros = zeros + 1
+        else:
+            zeros = 0
+    bw_reset(w)

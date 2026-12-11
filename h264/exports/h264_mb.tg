@@ -1,0 +1,9 @@
+# Compatibility entry for the public import h264_mb.
+from h264_bits import br_ue, br_se, br_te, br_me, br_bit, br_u, br_more_data, br_align, br_bits_left
+from h264_state import H264Decoder, set_error, H264_ERR_BITSTREAM, H264_ERR_MISSING_REF, MB_I4x4, MB_I16x16, MB_IPCM, MB_P, MB_PSKIP
+from h264_tables import ZIGZAG4, BLK_X, BLK_Y, CHROMA_QP
+from h264_cavlc import cavlc_residual
+from h264_recon import idct4x4_add, idct_dc_add, luma_dc_transform, chroma_dc_transform, pred4x4, pred16x16, pred_chroma8x8
+from h264_inter import mv_predict, mv_predict_skip, mv_store, mc_partition
+from h264.decode.macroblock import add_chroma_residual, add_luma_block, add_luma_residual, chroma_nc, chroma_qp, decode_inter_mb, decode_intra_mb, decode_ipcm, decode_mb, decode_skip_mb, decode_slice_data, inter_part
+from h264.decode.macroblock import luma_nc, mb_begin, neighbour_i4_mode, parse_residual, read_qp_delta, read_ref_idx

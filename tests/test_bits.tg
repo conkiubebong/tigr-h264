@@ -1,0 +1,235 @@
+# tigr-h264 / test_bits.tg
+#
+# Stage 1: bit reader, emulation prevention, Exp-Golomb, Annex-B splitting.
+# The expected values of the hand-written cases come from the code tables of
+# H.264 9.1 (Table 9-1, 9-2, 9-3), not from the writer in h264_bitwriter.tg;
+# the round-trip cases additionally check writer and reader against each
+# other.
+
+from h264_bits import BitReader, br_load_bytes, br_u, br_bit, br_ue, br_se, br_te, br_me, br_more_data, br_peek16, br_skip, br_align, br_byte_aligned, br_bits_left, annexb_split, nal_ref_idc, nal_unit_type, nal_forbidden_bit, clz16
+from h264_bitwriter import BitWriter, bw_u, bw_ue, bw_se, bw_te, bw_bit, bw_trailing, bw_emit_nal
+from h264_test import TestCtx, check_eq, check_true, test_finish
+
+def test_fixed(t: TestCtx):
+    r = BitReader()
+    # 1010 0101 | 1100 0011 | 1000 0000 (stop bit is the MSB of byte 2)
+    src: list[int] = [165, 195, 128]
+    br_load_bytes(r, src, 0, 3)
+    check_eq(t, "limit", r.limit, 16)
+    check_eq(t, "u3", br_u(r, 3), 5)
+    check_eq(t, "peek16", br_peek16(r), 0x2E1C)
+    check_eq(t, "u1", br_bit(r), 0)
+    check_eq(t, "u8", br_u(r, 8), 0x5C)
+    check_true(t, "more", br_more_data(r))
+    check_eq(t, "u4", br_u(r, 4), 3)
+    check_true(t, "no more", not br_more_data(r))
+    check_eq(t, "err clean", r.err, 0)
+    check_eq(t, "past end", br_u(r, 1), 0)
+    check_eq(t, "err set", r.err, 1)
+    # 32-bit read
+    src2: list[int] = [255, 0, 255, 1, 128]
+    br_load_bytes(r, src2, 0, 5)
+    check_eq(t, "u32", br_u(r, 32), 0xFF00FF01)
+    check_eq(t, "left", br_bits_left(r), 0)
+    # alignment
+    src3: list[int] = [128, 77, 128]
+    br_load_bytes(r, src3, 0, 3)
+    check_eq(t, "a.bit", br_bit(r), 1)
+    check_true(t, "not aligned", not br_byte_aligned(r))
+    br_align(r)
+    check_true(t, "aligned", br_byte_aligned(r))
+    check_eq(t, "a.u8", br_u(r, 8), 77)
+    br_align(r)
+    check_eq(t, "align at boundary", r.pos, 16)
+    check_eq(t, "clz 0", clz16(0), 16)
+    check_eq(t, "clz 1", clz16(1), 15)
+    check_eq(t, "clz 0x8000", clz16(32768), 0)
+    check_eq(t, "clz 0x00ff", clz16(255), 8)
+    check_eq(t, "clz 0x0100", clz16(256), 7)
+
+def test_epb(t: TestCtx):
+    r = BitReader()
+    # 00 00 03 01 -> 00 00 01 ; 00 00 03 00 -> 00 00 00 ; 00 00 03 03 -> 00 00 03
+    src: list[int] = [0, 0, 3, 1, 0, 0, 3, 0, 0, 3, 3, 255, 128]
+    br_load_bytes(r, src, 0, 13)
+    # input : 00 00 [03] 01 00 00 [03] 00 00 [03] 03 ff 80
+    # payload: 00 00 01 00 00 00 00 03 ff 80. The zero run restarts after
+    # each removed byte, so the 4th and 5th zero form a new pair and the 03
+    # after them is removed too; the 03 after that follows no zeros and stays.
+    check_eq(t, "epb b0", br_u(r, 8), 0)
+    check_eq(t, "epb b1", br_u(r, 8), 0)
+    check_eq(t, "epb b2", br_u(r, 8), 1)
+    check_eq(t, "epb b3", br_u(r, 8), 0)
+    check_eq(t, "epb b4", br_u(r, 8), 0)
+    check_eq(t, "epb b5", br_u(r, 8), 0)
+    check_eq(t, "epb b6", br_u(r, 8), 0)
+    check_eq(t, "epb b7", br_u(r, 8), 3)
+    check_eq(t, "epb b8", br_u(r, 8), 255)
+    check_true(t, "epb end", not br_more_data(r))
+    check_eq(t, "epb err", r.err, 0)
+    # writer inserts, reader removes
+    w = BitWriter()
+    vals: list[int] = [0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 9, 0, 0]
+    for v in vals:
+        bw_u(w, 8, v)
+    bw_trailing(w)
+    out: list[int] = []
+    bw_emit_nal(w, out, 3, 7)
+    # no start code may appear inside the NAL payload
+    i = 5
+    bad = 0
+    while i + 2 < len(out):
+        if out[i] == 0 and out[i + 1] == 0 and out[i + 2] <= 2:
+            bad = bad + 1
+        i = i + 1
+    check_eq(t, "no start code emulation", bad, 0)
+    starts: list[int] = []
+    ends: list[int] = []
+    check_eq(t, "one nal", annexb_split(out, starts, ends), 1)
+    check_eq(t, "nal start", starts[0], 4)
+    check_eq(t, "nal type", nal_unit_type(out[4]), 7)
+    check_eq(t, "nal ref idc", nal_ref_idc(out[4]), 3)
+    check_eq(t, "forbidden", nal_forbidden_bit(out[4]), 0)
+    br_load_bytes(r, out, starts[0] + 1, ends[0])
+    k = 0
+    ok = 0
+    while k < len(vals):
+        if br_u(r, 8) == vals[k]:
+            ok = ok + 1
+        k = k + 1
+    check_eq(t, "epb roundtrip", ok, len(vals))
+    check_true(t, "epb roundtrip end", not br_more_data(r))
+
+def test_golomb(t: TestCtx):
+    r = BitReader()
+    # Table 9-2: 1 | 010 | 011 | 00100 | 00101 | 00110 | 00111 | 0001000 -> 0..7
+    # bits: 1010 0110 0100 0010 1001 1000 1110 0010 00 + stop
+    # = 1010 0110 | 0100 0010 | 1001 1000 | 1110 0010 | 0010 0000
+    src: list[int] = [0xA6, 0x42, 0x98, 0xE2, 0x20]
+    br_load_bytes(r, src, 0, 5)
+    k = 0
+    ok = 0
+    while k < 8:
+        if br_ue(r) == k:
+            ok = ok + 1
+        k = k + 1
+    check_eq(t, "ue 0..7 by table", ok, 8)
+    check_true(t, "ue table end", not br_more_data(r))
+    # Table 9-3: codeNum 0..6 -> 0, 1, -1, 2, -2, 3, -3
+    br_load_bytes(r, src, 0, 5)
+    want: list[int] = [0, 1, -1, 2, -2, 3, -3, 4]
+    k = 0
+    ok = 0
+    while k < 8:
+        if br_se(r) == want[k]:
+            ok = ok + 1
+        k = k + 1
+    check_eq(t, "se by table", ok, 8)
+    # me: codeNum 0 -> intra 47 / inter 0; codeNum 3 -> intra 0 / inter 2
+    br_load_bytes(r, src, 0, 5)
+    check_eq(t, "me intra 0", br_me(r, True), 47)
+    check_eq(t, "me inter 1", br_me(r, False), 16)
+    check_eq(t, "me inter 2", br_me(r, False), 1)
+    check_eq(t, "me intra 3", br_me(r, True), 0)
+    # te: range 1 is an inverted bit, larger ranges are ue
+    src2: list[int] = [0x58, 0x80]
+    # bits 0 1 011 000 | stop
+    br_load_bytes(r, src2, 0, 2)
+    check_eq(t, "te max1 bit0", br_te(r, 1), 1)
+    check_eq(t, "te max1 bit1", br_te(r, 1), 0)
+    check_eq(t, "te max3", br_te(r, 3), 2)
+    check_eq(t, "te max0 reads nothing", br_te(r, 0), 0)
+    check_eq(t, "te pos", r.pos, 5)
+    # round trip over a wide range, including the slow path (> 8 zero bits)
+    w = BitWriter()
+    vals: list[int] = [0, 1, 2, 3, 30, 31, 254, 255, 256, 65534, 65535, 65536, 1000000, 4294967294]
+    for v in vals:
+        bw_ue(w, v)
+    svals: list[int] = [0, 1, -1, 17, -17, 32767, -32768, 2147483647, -2147483647]
+    for v in svals:
+        bw_se(w, v)
+    bw_te(w, 1, 0)
+    bw_te(w, 1, 1)
+    bw_te(w, 5, 4)
+    bw_trailing(w)
+    out: list[int] = []
+    bw_emit_nal(w, out, 0, 1)
+    br_load_bytes(r, out, 5, len(out))
+    ok = 0
+    for v in vals:
+        if br_ue(r) == v:
+            ok = ok + 1
+    check_eq(t, "ue roundtrip", ok, len(vals))
+    ok = 0
+    for v in svals:
+        if br_se(r) == v:
+            ok = ok + 1
+    check_eq(t, "se roundtrip", ok, len(svals))
+    check_eq(t, "te rt 0", br_te(r, 1), 0)
+    check_eq(t, "te rt 1", br_te(r, 1), 1)
+    check_eq(t, "te rt 4", br_te(r, 5), 4)
+    check_true(t, "golomb rt end", not br_more_data(r))
+    check_eq(t, "golomb rt err", r.err, 0)
+    # malformed: 40 zero bits is not a valid ue prefix; must flag, not trap
+    src3: list[int] = [0, 0, 0, 0, 0, 0, 1]
+    br_load_bytes(r, src3, 0, 7)
+    br_ue(r)
+    check_eq(t, "ue overlong prefix flagged", r.err, 1)
+    # truncated: prefix promises more bits than exist
+    src4: list[int] = [0x08]
+    br_load_bytes(r, src4, 0, 1)
+    br_ue(r)
+    check_eq(t, "ue truncated flagged", r.err, 1)
+    # empty RBSP
+    src5: list[int] = [0, 0]
+    br_load_bytes(r, src5, 0, 2)
+    check_eq(t, "empty limit", r.limit, 0)
+    br_ue(r)
+    check_eq(t, "empty flagged", r.err, 1)
+    # me out of range
+    w2 = BitWriter()
+    bw_ue(w2, 48)
+    bw_trailing(w2)
+    out2: list[int] = []
+    bw_emit_nal(w2, out2, 0, 1)
+    br_load_bytes(r, out2, 5, len(out2))
+    check_eq(t, "me 48", br_me(r, True), -1)
+    check_eq(t, "me 48 flagged", r.err, 1)
+
+def test_split(t: TestCtx):
+    # 3-byte and 4-byte start codes, trailing zeros, leading garbage zeros
+    data: list[int] = [0, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 9, 0, 0, 0, 0, 1, 0x65, 5, 6, 7, 0, 0]
+    starts: list[int] = []
+    ends: list[int] = []
+    n = annexb_split(data, starts, ends)
+    check_eq(t, "split count", n, 3)
+    check_eq(t, "s0", starts[0], 5)
+    check_eq(t, "e0", ends[0], 8)
+    check_eq(t, "s1", starts[1], 11)
+    check_eq(t, "e1", ends[1], 13)
+    check_eq(t, "s2", starts[2], 18)
+    check_eq(t, "e2", ends[2], 22)
+    check_eq(t, "t0", nal_unit_type(data[starts[0]]), 7)
+    check_eq(t, "t1", nal_unit_type(data[starts[1]]), 8)
+    check_eq(t, "t2", nal_unit_type(data[starts[2]]), 5)
+    check_eq(t, "ref2", nal_ref_idc(data[starts[2]]), 3)
+    # no start code at all, and a start code with nothing after it
+    d2: list[int] = [1, 2, 3, 4]
+    s2: list[int] = []
+    e2: list[int] = []
+    check_eq(t, "no start code", annexb_split(d2, s2, e2), 0)
+    d3: list[int] = [0, 0, 1]
+    check_eq(t, "empty nal", annexb_split(d3, s2, e2), 0)
+    d4: list[int] = [0, 0, 1, 0, 0, 1, 0x41]
+    check_eq(t, "empty then one", annexb_split(d4, s2, e2), 1)
+    check_eq(t, "empty then one start", s2[0], 6)
+
+def main():
+    t = TestCtx()
+    test_fixed(t)
+    test_epb(t)
+    test_golomb(t)
+    test_split(t)
+    test_finish(t, "test_bits")
+
+main()

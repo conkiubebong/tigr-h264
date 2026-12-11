@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_tables.
+from h264.entropy.tables import BLK_X, BLK_Y, CBP_INTER, CBP_INTRA, CHROMA_QP, CLZ4, CT0_CODE, CT0_LEN, CT1_CODE, CT1_LEN, CT2_CODE, CT2_LEN
+from h264.entropy.tables import CTC_CODE, CTC_LEN, DB_ALPHA, DB_BETA, DB_TC0_1, DB_TC0_2, DB_TC0_3, NORM_ADJUST, POS_CLASS, RUN_CODE, RUN_LEN, RUN_OFF
+from h264.entropy.tables import TZC_CODE, TZC_LEN, TZC_OFF, TZ_CODE, TZ_LEN, TZ_OFF, ZIGZAG4

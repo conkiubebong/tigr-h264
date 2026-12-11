@@ -1,0 +1,5 @@
+# Compatibility entry for the public import h264_cavlc.
+from h264_bits import BitReader, br_peek16, br_bit, br_u, clz16
+from h264_state import H264Decoder, fill_zeros
+from h264_tables import CT0_LEN, CT0_CODE, CT1_LEN, CT1_CODE, CT2_LEN, CT2_CODE, CTC_LEN, CTC_CODE, TZ_OFF, TZ_LEN, TZ_CODE, TZC_OFF, TZC_LEN, TZC_CODE, RUN_OFF, RUN_LEN, RUN_CODE
+from h264.entropy.cavlc import bit_length, cavlc_init, cavlc_residual, vlc_build, vlc_get

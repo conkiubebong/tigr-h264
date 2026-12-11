@@ -1,0 +1,10 @@
+# Compatibility entry for the public import h264_decoder.
+from h264_bits import br_load_bytes, nal_unit_type, nal_ref_idc, nal_forbidden_bit
+from h264_state import H264Decoder, set_error, set_unsupported, fill_zeros, fill_value, H264_OK, H264_PICTURE, H264_ERR_BITSTREAM, H264_ERR_UNSUPPORTED, H264_ERR_MISSING_REF, H264_ERR_INCOMPLETE, UNSUP_ASO, UNSUP_DATA_PARTITIONING, UNSUP_LONG_TERM, UNSUP_FRAME_GAP, SLOT_FREE, SLOT_SHORT, SPS_STRIDE, PPS_STRIDE, MAX_SPS, MAX_PPS
+from h264_tables import NORM_ADJUST, POS_CLASS
+from h264_params import parse_sps, parse_pps, sps_store, pps_store, parse_slice_header
+from h264_cavlc import cavlc_init
+from h264_mb import decode_slice_data
+from h264_deblock import deblock_picture
+from h264.decode.decoder import abandon_picture, alloc_sequence, build_ref_list, compute_pic_nums, count_short, decode_slice, find_short, finish_picture, free_all_slots, free_oldest_short, h264_decode_nal, h264_init
+from h264.decode.decoder import h264_reset, start_picture

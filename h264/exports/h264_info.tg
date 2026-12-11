@@ -1,0 +1,5 @@
+# Compatibility entry for the public import h264_info.
+from h264_bits import BitReader, br_load_bytes, br_ue, annexb_split, nal_unit_type, nal_ref_idc
+from h264_state import Sps, Pps, fill_zeros, unsup_name, UNSUP_NONE, UNSUP_B_SLICE, UNSUP_SP_SI, UNSUP_DATA_PARTITIONING, UNSUP_WEIGHTED_PRED
+from h264_params import parse_sps, parse_pps, sps_width, sps_height
+from h264.bitstream.inspection import StreamInfo, h264_print_info, h264_scan_stream, profile_name

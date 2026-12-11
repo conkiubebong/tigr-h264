@@ -1,0 +1,2 @@
+# Compatibility entry for the public import h264_bitwriter.
+from h264.bitstream.writer import BitWriter, bw_align_zero, bw_bit, bw_bit_count, bw_emit_nal, bw_reset, bw_se, bw_te, bw_trailing, bw_u, bw_ue

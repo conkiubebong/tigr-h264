@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_params.
+from h264_bits import BitReader, br_u, br_bit, br_ue, br_se, br_more_data
+from h264_state import Sps, Pps, SliceHdr, H264Decoder, set_error, set_unsupported, unsup_name, H264_ERR_BITSTREAM, H264_ERR_MISSING_PS, UNSUP_NONE, UNSUP_CABAC, UNSUP_INTERLACE, UNSUP_FMO, UNSUP_B_SLICE, UNSUP_SP_SI, UNSUP_TRANSFORM_8X8, UNSUP_SCALING_MATRIX, UNSUP_CHROMA_FORMAT, UNSUP_BIT_DEPTH, UNSUP_WEIGHTED_PRED, UNSUP_LOSSLESS, UNSUP_PIC_SIZE, SPS_STRIDE, PPS_STRIDE, MAX_SPS, MAX_PPS, MAX_MB_DIM, MAX_FRAME_MBS, MAX_DPB_MBS
+from h264.bitstream.parameters import parse_pps, parse_slice_header, parse_sps, pps_load, pps_store, profile_has_chroma_info, skip_scaling_list, sps_height, sps_load, sps_store, sps_width

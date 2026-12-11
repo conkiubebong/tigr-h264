@@ -1,0 +1,825 @@
+# tigr-h264 / h264_teststreams.tg  (test support only)
+#
+# The test streams built with the test-vector encoder. build_stream(k, out,
+# expect) appends stream k (Annex B) to `out`. For the streams whose decoded
+# content is known exactly it also appends every expected picture (cropped
+# raw yuv420p) to `expect`; for the others (deblocking enabled, or randomly
+# mixed macroblocks whose motion vectors the encoder does not track)
+# `expect` stays empty and only the independent decoder can judge them.
+#
+#  k  exact  content
+#  0  yes    I_PCM picture
+#  1  yes    I_PCM, cropped size, two IDR pictures
+#  2  yes    Intra16x16: all luma/chroma prediction modes, DC residuals
+#  3  no     as 2 with deblocking at high QP
+#  4  yes    P_L0_16x16, integer vectors (also far outside the picture)
+#  5  yes    P_L0_16x16, all 16 quarter-sample positions
+#  6  yes    uniform motion in one slice, P_Skip with zero and non-zero vector
+#  7  yes    3 reference frames: ref_idx, sliding window, list modification, MMCO 1
+#  8  yes    pic_order_cnt_type 0, non-reference P pictures
+#  9  no     as 5 with deblocking (idc 0) at QP 40 and offsets
+# 10  no     random I16/I_PCM/P16/skip mix, one slice, deblocking idc 0
+# 11  no     random mix, several slices, deblocking idc 2, offsets
+# 12  no     random mix, several slices, deblocking idc 0, low QP offsets
+# 13  yes    I_PCM, cropped on all four sides
+# 14  yes    MMCO 5 in a P picture (all references dropped, frame_num restarts)
+# 15  yes    pic_order_cnt_type 1 (cycle of two, delta_pic_order_cnt in the slices)
+# 16  no     as 12 with High-profile parameter sets and different Cb / Cr QP offsets
+
+from h264_bitwriter import BitWriter
+from h264_tables import NORM_ADJUST
+from h264_testenc import EncCfg, EncSlice, Model, enc_write_sps, enc_write_pps, enc_slice_header, enc_end_slice, enc_skip_run, enc_mb_ipcm, enc_mb_i16, enc_mb_p16, model_init, model_rand, model_new_frame, model_ipcm, model_i16, model_p16, model_copy_frame, model_emit, model_emit_crop
+
+NUM_STREAMS: int = 17
+
+def stream_exact(k: int) -> bool:
+    return k != 3 and (k < 9 or (k >= 13 and k <= 15))
+
+def stream_name(k: int) -> str:
+    if k == 0:
+        return "I_PCM picture"
+    if k == 1:
+        return "I_PCM, cropped, two IDR pictures"
+    if k == 2:
+        return "Intra16x16 modes and DC residuals"
+    if k == 3:
+        return "Intra16x16 with deblocking"
+    if k == 4:
+        return "P16x16 integer vectors"
+    if k == 5:
+        return "P16x16 quarter-sample vectors"
+    if k == 6:
+        return "uniform motion and P_Skip"
+    if k == 7:
+        return "multiple references, list modification, MMCO 1"
+    if k == 8:
+        return "POC type 0, non-reference pictures"
+    if k == 9:
+        return "quarter-sample vectors with deblocking"
+    if k == 10:
+        return "random mix, one slice, deblocking"
+    if k == 11:
+        return "random mix, slices, deblocking idc 2"
+    if k == 12:
+        return "random mix, slices, deblocking idc 0"
+    if k == 13:
+        return "I_PCM, cropped on all four sides"
+    if k == 14:
+        return "MMCO 5 in a P picture"
+    if k == 15:
+        return "POC type 1"
+    return "random mix, High parameter sets, Cb/Cr QP offsets differ"
+
+def rand_samples(m: Model, samples: list[int]):
+    i = 0
+    while i < 384:
+        samples[i] = model_rand(m, 256)
+        i = i + 1
+
+def new_samples() -> list[int]:
+    s: list[int] = []
+    i = 0
+    while i < 384:
+        s.append(0)
+        i = i + 1
+    return s
+
+def ipcm_picture(w: BitWriter, out: list[int], c: EncCfg, s: EncSlice, m: Model, samples: list[int]) -> int:
+    """One slice of I_PCM macroblocks with random content. Returns the model
+    frame index."""
+    f = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    is_p = 0
+    if s.slice_type == 0:
+        is_p = 1
+    mb = 0
+    while mb < c.mbw * c.mbh:
+        rand_samples(m, samples)
+        if is_p != 0:
+            enc_skip_run(w, 0)
+        enc_mb_ipcm(w, is_p, samples, 0)
+        model_ipcm(m, f, mb % c.mbw, mb // c.mbw, samples, 0)
+        mb = mb + 1
+    enc_end_slice(w, out, s)
+    return f
+
+def set_idr(s: EncSlice, idr_pic_id: int):
+    s.nal_type = 5
+    s.ref_idc = 3
+    s.slice_type = 2
+    s.frame_num = 0
+    s.idr_pic_id = idr_pic_id
+    s.first_mb = 0
+    s.num_ref_idx = 0
+    s.poc_lsb = 0
+
+def set_p(s: EncSlice, frame_num: int, ref_idc: int):
+    s.nal_type = 1
+    s.ref_idc = ref_idc
+    s.slice_type = 0
+    s.frame_num = frame_num
+    s.first_mb = 0
+
+def build_ipcm(out: list[int], expect: list[int], mbw: int, mbh: int, crop_r: int, crop_b: int, pictures: int):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = mbw
+    c.mbh = mbh
+    c.crop_r = crop_r
+    c.crop_b = crop_b
+    model_init(m, mbw, mbh, 12345 + mbw * 7 + crop_r)
+    p = 0
+    while p < pictures:
+        enc_write_sps(w, out, c)
+        enc_write_pps(w, out, c)
+        set_idr(s, p)
+        f = ipcm_picture(w, out, c, s, m, samples)
+        model_emit(m, f, crop_r, crop_b, expect)
+        p = p + 1
+
+def rand_dc(m: Model, dc: list[int], qp: int):
+    """Random Intra16x16 DC levels in scan order: mostly sparse and small,
+    sometimes dense, sometimes with escape-coded magnitudes. The levels are
+    scaled down until the sum of their magnitudes times the DC scaling
+    factor stays inside 16 bits: 8.5.10 requires every dcY to lie in
+    -2^15 .. 2^15-1, and a stream that breaks this is not conforming (an
+    independent decoder then legitimately produces something else - which
+    is how this limit was found)."""
+    i = 0
+    while i < 16:
+        dc[i] = 0
+        i = i + 1
+    style = model_rand(m, 8)
+    count = model_rand(m, 5)
+    big = 6
+    if style == 0:
+        count = 0
+    elif style == 1:
+        count = 11 + model_rand(m, 6)
+    elif style == 2:
+        big = 60
+    elif style == 3:
+        big = 2500
+        count = 1 + model_rand(m, 3)
+    n = 0
+    while n < count:
+        pos = model_rand(m, 16)
+        v = model_rand(m, 2 * big + 1) - big
+        if model_rand(m, 3) == 0:
+            v = 1 - 2 * model_rand(m, 2)
+        dc[pos] = v
+        n = n + 1
+    fmax = (32767 << 6) // ((16 * NORM_ADJUST[(qp % 6) * 3]) << (qp // 6))
+    total = fmax + 1
+    while total > fmax:
+        total = 0
+        i = 0
+        while i < 16:
+            v = dc[i]
+            if v < 0:
+                total = total - v
+            else:
+                total = total + v
+            i = i + 1
+        if total > fmax:
+            i = 0
+            while i < 16:
+                v = dc[i]
+                if v < 0:
+                    dc[i] = 0 - ((0 - v) // 2)
+                else:
+                    dc[i] = v // 2
+                i = i + 1
+
+def build_i16(out: list[int], expect: list[int], deblock: int, init_qp: int):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    dc: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    pcm: list[int] = []
+    c.mbw = 4
+    c.mbh = 3
+    c.init_qp = init_qp
+    model_init(m, 4, 3, 777 + init_qp)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    pic = 0
+    while pic < 3:
+        set_idr(s, pic)
+        if deblock != 0:
+            s.disable_deblock = 0
+            s.alpha_off = pic - 1
+            s.beta_off = 1 - pic
+        f = model_new_frame(m)
+        enc_slice_header(w, c, s)
+        qp = init_qp
+        mb = 0
+        while mb < 12:
+            mbx = mb % 4
+            mby = mb // 4
+            if mb == 0 or mb == 6 or (pic == 1 and mb == 9):
+                rand_samples(m, samples)
+                enc_mb_ipcm(w, 0, samples, 0)
+                model_ipcm(m, f, mbx, mby, samples, 0)
+                pcm.append(1)
+            else:
+                has_left = 0
+                if mbx > 0:
+                    has_left = 1
+                has_top = 0
+                if mby > 0:
+                    has_top = 1
+                # luma: 0 V (needs top), 1 H (needs left), 2 DC, 3 plane (both)
+                mode = model_rand(m, 4)
+                if mode == 0 and has_top == 0:
+                    mode = 2
+                if mode == 1 and has_left == 0:
+                    mode = 2
+                if mode == 3 and (has_top == 0 or has_left == 0):
+                    mode = 2
+                # chroma: 0 DC, 1 H (needs left), 2 V (needs top), 3 plane
+                cmode = model_rand(m, 4)
+                if cmode == 1 and has_left == 0:
+                    cmode = 0
+                if cmode == 2 and has_top == 0:
+                    cmode = 0
+                if cmode == 3 and (has_top == 0 or has_left == 0):
+                    cmode = 0
+                dqp = model_rand(m, 7) - 3
+                if qp + dqp < 16 or qp + dqp > 44:
+                    dqp = 0
+                qp = qp + dqp
+                rand_dc(m, dc, qp)
+                na = 0
+                nb = 0
+                if has_left != 0:
+                    na = 16 * pcm[pic * 12 + mb - 1]
+                if has_top != 0:
+                    nb = 16 * pcm[pic * 12 + mb - 4]
+                nc = 0
+                if has_left != 0 and has_top != 0:
+                    nc = (na + nb + 1) >> 1
+                elif has_left != 0:
+                    nc = na
+                elif has_top != 0:
+                    nc = nb
+                enc_mb_i16(w, 0, mode, cmode, dqp, dc, nc)
+                model_i16(m, f, mbx, mby, mode, cmode, dc, qp, has_left, has_top)
+                pcm.append(0)
+            mb = mb + 1
+        enc_end_slice(w, out, s)
+        if deblock == 0:
+            model_emit(m, f, 0, 0, expect)
+        pic = pic + 1
+
+def build_p_vectors(out: list[int], expect: list[int], fractional: int, deblock: int, init_qp: int):
+    """A random I_PCM reference, then P pictures in which every macroblock
+    is its own slice (so the predicted vector is zero and the coded
+    difference is the vector)."""
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 3
+    c.mbh = 3
+    c.init_qp = init_qp
+    model_init(m, 3, 3, 4242 + fractional + init_qp)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    prev = ipcm_picture(w, out, c, s, m, samples)
+    if deblock == 0:
+        model_emit(m, prev, 0, 0, expect)
+    n = 0
+    pic = 1
+    while pic <= 3:
+        f = model_new_frame(m)
+        mb = 0
+        while mb < 9:
+            set_p(s, pic, 3)
+            s.first_mb = mb
+            if deblock != 0:
+                s.disable_deblock = 0
+                s.alpha_off = (mb % 5) - 2
+                s.beta_off = 2 - (mb % 4)
+            mvx = 4 * (model_rand(m, 81) - 40)
+            mvy = 4 * (model_rand(m, 81) - 40)
+            if fractional != 0:
+                mvx = 4 * (model_rand(m, 41) - 20) + (n % 4)
+                mvy = 4 * (model_rand(m, 41) - 20) + ((n // 4) % 4)
+            enc_slice_header(w, c, s)
+            enc_skip_run(w, 0)
+            enc_mb_p16(w, 1, 0, mvx, mvy)
+            enc_end_slice(w, out, s)
+            model_p16(m, f, mb % 3, mb // 3, prev, mvx, mvy)
+            n = n + 1
+            mb = mb + 1
+        if deblock == 0:
+            model_emit(m, f, 0, 0, expect)
+        prev = f
+        pic = pic + 1
+
+def build_uniform_skip(out: list[int], expect: list[int]):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 3
+    c.mbh = 3
+    model_init(m, 3, 3, 9001)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    f0 = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, f0, 0, 0, expect)
+    # picture 1: one slice, every macroblock moves by (-13, 6) quarter
+    # samples. Only the first macroblock codes the vector; for all others
+    # the median prediction already equals it.
+    mvx = -13
+    mvy = 6
+    set_p(s, 1, 3)
+    f1 = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    mb = 0
+    while mb < 9:
+        enc_skip_run(w, 0)
+        if mb == 0:
+            enc_mb_p16(w, 1, 0, mvx, mvy)
+        else:
+            enc_mb_p16(w, 1, 0, 0, 0)
+        model_p16(m, f1, mb % 3, mb // 3, f0, mvx, mvy)
+        mb = mb + 1
+    enc_end_slice(w, out, s)
+    model_emit(m, f1, 0, 0, expect)
+    # picture 2: nine skipped macroblocks. Row 0 and column 0 have a
+    # missing neighbour, so their vector is zero; the rest see zero vectors
+    # with ref 0 around them: the whole picture is a copy of picture 1.
+    set_p(s, 2, 3)
+    f2 = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    enc_skip_run(w, 9)
+    enc_end_slice(w, out, s)
+    model_copy_frame(m, f2, f1)
+    model_emit(m, f2, 0, 0, expect)
+    # picture 3: row 0 and column 0 coded with vector (9, -22), the four
+    # inner macroblocks skipped; their predicted (and therefore skip)
+    # vector is the same.
+    mvx = 9
+    mvy = -22
+    set_p(s, 3, 3)
+    f3 = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    enc_skip_run(w, 0)
+    enc_mb_p16(w, 1, 0, mvx, mvy)
+    enc_skip_run(w, 0)
+    enc_mb_p16(w, 1, 0, 0, 0)
+    enc_skip_run(w, 0)
+    enc_mb_p16(w, 1, 0, 0, 0)
+    enc_skip_run(w, 0)
+    enc_mb_p16(w, 1, 0, 0, 0)
+    enc_skip_run(w, 2)
+    enc_mb_p16(w, 1, 0, 0, 0)
+    enc_skip_run(w, 2)
+    enc_end_slice(w, out, s)
+    mb = 0
+    while mb < 9:
+        model_p16(m, f3, mb % 3, mb // 3, f2, mvx, mvy)
+        mb = mb + 1
+    model_emit(m, f3, 0, 0, expect)
+
+def ref_picture(w: BitWriter, out: list[int], expect: list[int], c: EncCfg, s: EncSlice, m: Model, frame_num: int, r0: int, r1: int, r2: int) -> int:
+    """A P picture of four single-macroblock slices; macroblock k copies
+    (zero vector) from the frame the caller expects at ref_idx k % 3,
+    namely r0, r1, r2."""
+    f = model_new_frame(m)
+    mb = 0
+    while mb < 4:
+        set_p(s, frame_num, 3)
+        s.first_mb = mb
+        s.num_ref_idx = 3
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 0)
+        enc_mb_p16(w, 3, mb % 3, 0, 0)
+        enc_end_slice(w, out, s)
+        src = r0
+        if mb % 3 == 1:
+            src = r1
+        elif mb % 3 == 2:
+            src = r2
+        model_p16(m, f, mb % 2, mb // 2, src, 0, 0)
+        mb = mb + 1
+    model_emit(m, f, 0, 0, expect)
+    return f
+
+def build_multiref(out: list[int], expect: list[int]):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 2
+    c.mbh = 2
+    c.num_ref_frames = 3
+    model_init(m, 2, 2, 31337)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    fa = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fa, 0, 0, expect)
+    set_p(s, 1, 3)
+    fb = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fb, 0, 0, expect)
+    set_p(s, 2, 3)
+    fc = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fc, 0, 0, expect)
+    # D (frame_num 3): initial list is descending PicNum: C, B, A.
+    fd = ref_picture(w, out, expect, c, s, m, 3, fc, fb, fa)
+    # Sliding window dropped A. E (frame_num 4): move PicNum 1 (B) to the
+    # front: abs_diff_pic_num = 4 - 1 = 3 -> list B, D, C. E also removes C
+    # with MMCO 1: difference_of_pic_nums = 4 - 2 = 2.
+    s.mod_idc = [0]
+    s.mod_val = [2]
+    s.mmco_op = [1]
+    s.mmco_a = [1]
+    fe = ref_picture(w, out, expect, c, s, m, 4, fb, fd, fc)
+    s.mod_idc = []
+    s.mod_val = []
+    s.mmco_op = []
+    s.mmco_a = []
+    # References now B, D, E. F (frame_num 5): default list E, D, B.
+    ff = ref_picture(w, out, expect, c, s, m, 5, fe, fd, fb)
+    # Sliding window dropped B: D, E, F. G (frame_num 6): two
+    # modifications: PicNum 6 - 3 = 3 (D) to index 0, then 3 + 1 = 4 (E) to
+    # index 1 -> list D, E, F.
+    s.mod_idc = [0, 1]
+    s.mod_val = [2, 0]
+    ref_picture(w, out, expect, c, s, m, 6, fd, fe, ff)
+
+def build_poc0(out: list[int], expect: list[int]):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 2
+    c.mbh = 2
+    c.poc_type = 0
+    model_init(m, 2, 2, 5150)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    fa = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fa, 0, 0, expect)
+    # non-reference P picture, all skipped: copy of A
+    set_p(s, 1, 0)
+    s.poc_lsb = 2
+    f = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    enc_skip_run(w, 4)
+    enc_end_slice(w, out, s)
+    model_copy_frame(m, f, fa)
+    model_emit(m, f, 0, 0, expect)
+    # second non-reference picture with the same frame_num: integer vectors from A
+    f = model_new_frame(m)
+    mb = 0
+    while mb < 4:
+        set_p(s, 1, 0)
+        s.poc_lsb = 4
+        s.first_mb = mb
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 0)
+        enc_mb_p16(w, 1, 0, 4 * (mb - 1), 8 * (2 - mb))
+        enc_end_slice(w, out, s)
+        model_p16(m, f, mb % 2, mb // 2, fa, 4 * (mb - 1), 8 * (2 - mb))
+        mb = mb + 1
+    model_emit(m, f, 0, 0, expect)
+    # reference P picture with new I_PCM content
+    set_p(s, 1, 2)
+    s.poc_lsb = 6
+    fb = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fb, 0, 0, expect)
+    # A skipped reference picture at POC lsb 14, then two non-reference
+    # pictures whose lsb wraps to 0 and 2 (POC 16 and 18): all copies of B.
+    k = 0
+    while k < 3:
+        if k == 0:
+            set_p(s, 2, 2)
+            s.poc_lsb = 14
+        else:
+            set_p(s, 3, 0)
+            s.poc_lsb = 2 * (k - 1)
+        f = model_new_frame(m)
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 4)
+        enc_end_slice(w, out, s)
+        model_copy_frame(m, f, fb)
+        model_emit(m, f, 0, 0, expect)
+        k = k + 1
+
+def build_random(out: list[int], seed: int, init_qp: int, slices: int, deblock_idc: int, high: int):
+    """Randomly mixed macroblocks; the encoder does not track the resulting
+    motion vectors, so there is no expected output (oracle only)."""
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    dc: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    pcm: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    c.mbw = 4
+    c.mbh = 4
+    c.num_ref_frames = 2
+    c.num_ref_idx_default = 2
+    c.init_qp = init_qp
+    c.chroma_qp_offset = (seed % 5) - 2
+    if high != 0:
+        c.high = 1
+        c.chroma_qp_offset = -5
+        c.chroma_qp_offset2 = 7
+    model_init(m, 4, 4, seed)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    pic = 0
+    while pic < 6:
+        is_p = 0
+        if pic > 0:
+            is_p = 1
+        mb = 0
+        while mb < 16:
+            # one slice
+            first = mb
+            last = 16
+            if slices != 0:
+                last = mb + 3 + model_rand(m, 4)
+                if last > 16:
+                    last = 16
+            if is_p != 0:
+                set_p(s, pic, 3)
+                s.num_ref_idx = 0
+                if pic == 1:
+                    s.num_ref_idx = 1
+            else:
+                set_idr(s, 0)
+            s.first_mb = first
+            s.disable_deblock = deblock_idc
+            s.alpha_off = model_rand(m, 7) - 3
+            s.beta_off = model_rand(m, 7) - 3
+            nref = 2
+            if pic == 1:
+                nref = 1
+            enc_slice_header(w, c, s)
+            qp = init_qp
+            run = 0
+            while mb < last:
+                mbx = mb % 4
+                mby = mb // 4
+                has_left = 0
+                if mbx > 0 and mb - 1 >= first:
+                    has_left = 1
+                has_top = 0
+                if mby > 0 and mb - 4 >= first:
+                    has_top = 1
+                has_tl = 0
+                if mbx > 0 and mby > 0 and mb - 5 >= first:
+                    has_tl = 1
+                kind = model_rand(m, 10)
+                if is_p == 0 and kind < 8:
+                    kind = 8
+                pcm[mb] = 0
+                if kind < 3:
+                    run = run + 1
+                elif kind < 8:
+                    enc_skip_run(w, run)
+                    run = 0
+                    enc_mb_p16(w, nref, model_rand(m, nref), model_rand(m, 19) - 9, model_rand(m, 19) - 9)
+                elif kind == 9 and model_rand(m, 3) == 0:
+                    if is_p != 0:
+                        enc_skip_run(w, run)
+                        run = 0
+                    rand_samples(m, samples)
+                    enc_mb_ipcm(w, is_p, samples, 0)
+                    pcm[mb] = 1
+                else:
+                    if is_p != 0:
+                        enc_skip_run(w, run)
+                        run = 0
+                    mode = model_rand(m, 4)
+                    if mode == 0 and has_top == 0:
+                        mode = 2
+                    if mode == 1 and has_left == 0:
+                        mode = 2
+                    if mode == 3 and (has_top == 0 or has_left == 0 or has_tl == 0):
+                        mode = 2
+                    cmode = model_rand(m, 4)
+                    if cmode == 1 and has_left == 0:
+                        cmode = 0
+                    if cmode == 2 and has_top == 0:
+                        cmode = 0
+                    if cmode == 3 and (has_top == 0 or has_left == 0 or has_tl == 0):
+                        cmode = 0
+                    dqp = model_rand(m, 9) - 4
+                    if qp + dqp < 12 or qp + dqp > 48:
+                        dqp = 0
+                    qp = qp + dqp
+                    rand_dc(m, dc, qp)
+                    na = 0
+                    nb = 0
+                    if has_left != 0:
+                        na = 16 * pcm[mb - 1]
+                    if has_top != 0:
+                        nb = 16 * pcm[mb - 4]
+                    nc = 0
+                    if has_left != 0 and has_top != 0:
+                        nc = (na + nb + 1) >> 1
+                    elif has_left != 0:
+                        nc = na
+                    elif has_top != 0:
+                        nc = nb
+                    enc_mb_i16(w, is_p, mode, cmode, dqp, dc, nc)
+                mb = mb + 1
+            if is_p != 0 and run > 0:
+                enc_skip_run(w, run)
+            enc_end_slice(w, out, s)
+        pic = pic + 1
+
+def build_crop4(out: list[int], expect: list[int]):
+    """I_PCM picture 48x32 cropped to 38x22: 2 luma columns on the left, 8 on
+    the right, 4 rows at the top, 6 at the bottom."""
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 3
+    c.mbh = 2
+    c.crop_l = 1
+    c.crop_r = 4
+    c.crop_t = 2
+    c.crop_b = 3
+    model_init(m, 3, 2, 2468)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    f = ipcm_picture(w, out, c, s, m, samples)
+    model_emit_crop(m, f, 1, 4, 2, 3, expect)
+
+def one_ref_picture(w: BitWriter, out: list[int], expect: list[int], c: EncCfg, s: EncSlice, m: Model, frame_num: int, src: int) -> int:
+    """A P picture of four single-macroblock slices with integer vectors
+    from the only reference `src`."""
+    f = model_new_frame(m)
+    mb = 0
+    while mb < 4:
+        set_p(s, frame_num, 3)
+        s.first_mb = mb
+        s.num_ref_idx = 0
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 0)
+        enc_mb_p16(w, 1, 0, 4 * (mb - 1), 8 * (2 - mb))
+        enc_end_slice(w, out, s)
+        model_p16(m, f, mb % 2, mb // 2, src, 4 * (mb - 1), 8 * (2 - mb))
+        mb = mb + 1
+    model_emit(m, f, 0, 0, expect)
+    return f
+
+def build_mmco5(out: list[int], expect: list[int]):
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 2
+    c.mbh = 2
+    c.num_ref_frames = 3
+    model_init(m, 2, 2, 8086)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    fa = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fa, 0, 0, expect)
+    set_p(s, 1, 3)
+    fb = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fb, 0, 0, expect)
+    set_p(s, 2, 3)
+    fc = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fc, 0, 0, expect)
+    # D (frame_num 3) predicts from C, B, A and carries MMCO 5: afterwards D
+    # is the only reference and counts as frame_num 0 (7.4.3, 8.2.1).
+    s.mmco_op = [5]
+    s.mmco_a = [0]
+    fd = ref_picture(w, out, expect, c, s, m, 3, fc, fb, fa)
+    s.mmco_op = []
+    s.mmco_a = []
+    # E: frame_num restarts at 1; the default list holds only D.
+    fe = one_ref_picture(w, out, expect, c, s, m, 1, fd)
+    # F (frame_num 2): list E, D.
+    ff = model_new_frame(m)
+    mb = 0
+    while mb < 4:
+        set_p(s, 2, 3)
+        s.first_mb = mb
+        s.num_ref_idx = 2
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 0)
+        enc_mb_p16(w, 2, mb % 2, 0, 0)
+        enc_end_slice(w, out, s)
+        src = fe
+        if mb % 2 == 1:
+            src = fd
+        model_p16(m, ff, mb % 2, mb // 2, src, 0, 0)
+        mb = mb + 1
+    model_emit(m, ff, 0, 0, expect)
+    # G (frame_num 3): list F, E, D - A, B, C must be gone.
+    ref_picture(w, out, expect, c, s, m, 3, ff, fe, fd)
+
+def build_poc1(out: list[int], expect: list[int]):
+    """pic_order_cnt_type 1 with a cycle of two offsets of 2 and
+    offset_for_non_ref_pic -1. Picture order counts: 0, 2, 4, 5, 6."""
+    w = BitWriter()
+    c = EncCfg()
+    s = EncSlice()
+    m = Model()
+    samples: list[int] = new_samples()
+    c.mbw = 2
+    c.mbh = 2
+    c.poc_type = 1
+    c.poc_cycle = 2
+    model_init(m, 2, 2, 6502)
+    enc_write_sps(w, out, c)
+    enc_write_pps(w, out, c)
+    set_idr(s, 0)
+    fa = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fa, 0, 0, expect)
+    # frame_num 1: integer vectors from A
+    fb = one_ref_picture(w, out, expect, c, s, m, 1, fa)
+    # frame_num 2: new content
+    set_p(s, 2, 2)
+    fc = ipcm_picture(w, out, c, s, m, samples)
+    model_emit(m, fc, 0, 0, expect)
+    # non-reference picture (frame_num 3) with delta_pic_order_cnt[0] = 2
+    f = model_new_frame(m)
+    mb = 0
+    while mb < 4:
+        set_p(s, 3, 0)
+        s.first_mb = mb
+        s.delta_poc0 = 2
+        enc_slice_header(w, c, s)
+        enc_skip_run(w, 0)
+        enc_mb_p16(w, 1, 0, 8 * (1 - mb), 4 * (mb - 2))
+        enc_end_slice(w, out, s)
+        model_p16(m, f, mb % 2, mb // 2, fc, 8 * (1 - mb), 4 * (mb - 2))
+        mb = mb + 1
+    model_emit(m, f, 0, 0, expect)
+    s.delta_poc0 = 0
+    # reference picture with the same frame_num: all skipped, copy of C
+    set_p(s, 3, 2)
+    f = model_new_frame(m)
+    enc_slice_header(w, c, s)
+    enc_skip_run(w, 4)
+    enc_end_slice(w, out, s)
+    model_copy_frame(m, f, fc)
+    model_emit(m, f, 0, 0, expect)
+
+def build_stream(k: int, out: list[int], expect: list[int]):
+    """Append test stream k to `out` and, for exact streams, the expected
+    pictures to `expect`."""
+    if k == 0:
+        build_ipcm(out, expect, 2, 2, 0, 0, 1)
+    elif k == 1:
+        build_ipcm(out, expect, 3, 2, 5, 3, 2)
+    elif k == 2:
+        build_i16(out, expect, 0, 28)
+    elif k == 3:
+        build_i16(out, expect, 1, 38)
+    elif k == 4:
+        build_p_vectors(out, expect, 0, 0, 26)
+    elif k == 5:
+        build_p_vectors(out, expect, 1, 0, 26)
+    elif k == 6:
+        build_uniform_skip(out, expect)
+    elif k == 7:
+        build_multiref(out, expect)
+    elif k == 8:
+        build_poc0(out, expect)
+    elif k == 9:
+        build_p_vectors(out, expect, 1, 1, 40)
+    elif k == 10:
+        build_random(out, 1001, 36, 0, 0, 0)
+    elif k == 11:
+        build_random(out, 2002, 40, 1, 2, 0)
+    elif k == 12:
+        build_random(out, 3003, 30, 1, 0, 0)
+    elif k == 13:
+        build_crop4(out, expect)
+    elif k == 14:
+        build_mmco5(out, expect)
+    elif k == 15:
+        build_poc1(out, expect)
+    else:
+        build_random(out, 4004, 34, 1, 0, 1)

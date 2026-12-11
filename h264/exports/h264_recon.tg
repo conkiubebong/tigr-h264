@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_recon.
+from h264_tables import NORM_ADJUST
+from h264.decode.reconstruction import I4_DC, I4_DDL, I4_DDR, I4_H, I4_HD, I4_HU, I4_V, I4_VL, I4_VR, chroma_dc_block, chroma_dc_transform, clip255
+from h264.decode.reconstruction import idct4x4_add, idct_dc_add, luma_dc_transform, pred16x16, pred4x4, pred_chroma8x8

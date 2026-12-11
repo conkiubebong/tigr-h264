@@ -1,0 +1,760 @@
+# tigr-h264 / h264_testenc.tg  (test support only)
+#
+# A small H.264 test-vector encoder. It does not compress anything; it emits
+# valid constrained-baseline streams whose decoded content is known exactly:
+#   - I_PCM macroblocks (the decoder must reproduce the samples),
+#   - Intra16x16 macroblocks with a chosen luma and chroma prediction mode
+#     and a chosen Intra16x16 DC block (CAVLC coded, any levels),
+#   - P_L0_16x16 macroblocks with a chosen reference index and motion vector
+#     difference and no residual, P_Skip runs,
+#   - slice headers with reference list modification, MMCO, deblocking
+#     control, and several slices per picture.
+# The second half of the file is a reference model that computes what a
+# decoder must output for those macroblocks. The model is written sample by
+# sample from the formulas of the specification and shares no code with the
+# decoder (only the constant tables of h264_tables.tg, which test_tables.tg
+# checks structurally). An encoder and a decoder by the same author can share
+# a misreading of the specification, so every stream built with this encoder
+# is also decoded by an independent decoder (test_enc_oracle.tg).
+
+from h264_bitwriter import BitWriter, bw_bit, bw_u, bw_ue, bw_se, bw_te, bw_align_zero, bw_trailing, bw_emit_nal
+from h264_tables import CT0_LEN, CT0_CODE, CT1_LEN, CT1_CODE, CT2_LEN, CT2_CODE, TZ_OFF, TZ_LEN, TZ_CODE, RUN_OFF, RUN_LEN, RUN_CODE, ZIGZAG4, NORM_ADJUST
+
+class EncCfg:
+    """Sequence and picture parameters of a test stream."""
+    mbw: int
+    mbh: int
+    crop_l: int                 # frame_crop_left_offset (units of 2 luma samples)
+    crop_r: int
+    crop_t: int
+    crop_b: int
+    high: int                   # 1: High profile parameter sets (no High coding tools are used)
+    chroma_qp_offset2: int      # second_chroma_qp_index_offset (High parameter sets only)
+    poc_cycle: int              # pic_order_cnt_type 1: entries in the cycle, each offset 2
+    log2_max_frame_num: int
+    poc_type: int               # 0, 1 or 2
+    log2_max_poc_lsb: int
+    num_ref_frames: int
+    init_qp: int
+    chroma_qp_offset: int
+    deblocking_control: int
+    cip: int
+    num_ref_idx_default: int
+
+    def __init__(self):
+        self.mbw = 1
+        self.mbh = 1
+        self.crop_l = 0
+        self.crop_r = 0
+        self.crop_t = 0
+        self.crop_b = 0
+        self.high = 0
+        self.chroma_qp_offset2 = 0
+        self.poc_cycle = 1
+        self.log2_max_frame_num = 4
+        self.poc_type = 2
+        self.log2_max_poc_lsb = 4
+        self.num_ref_frames = 1
+        self.init_qp = 26
+        self.chroma_qp_offset = 0
+        self.deblocking_control = 1
+        self.cip = 0
+        self.num_ref_idx_default = 1
+
+class EncSlice:
+    """Slice header fields."""
+    nal_type: int               # 5 = IDR, 1 = non-IDR
+    ref_idc: int
+    first_mb: int
+    slice_type: int             # 0 = P, 2 = I
+    frame_num: int
+    idr_pic_id: int
+    poc_lsb: int
+    delta_poc0: int             # delta_pic_order_cnt[0] (pic_order_cnt_type 1)
+    num_ref_idx: int            # 0 = no override, else num_ref_idx_l0_active
+    qp_delta: int
+    disable_deblock: int
+    alpha_off: int
+    beta_off: int
+    mod_idc: list[int]          # reference list modification operations (without the final 3)
+    mod_val: list[int]
+    mmco_op: list[int]          # MMCO operations (without the final 0)
+    mmco_a: list[int]
+
+    def __init__(self):
+        self.nal_type = 5
+        self.ref_idc = 3
+        self.first_mb = 0
+        self.slice_type = 2
+        self.frame_num = 0
+        self.idr_pic_id = 0
+        self.poc_lsb = 0
+        self.delta_poc0 = 0
+        self.num_ref_idx = 0
+        self.qp_delta = 0
+        self.disable_deblock = 1
+        self.alpha_off = 0
+        self.beta_off = 0
+        self.mod_idc = []
+        self.mod_val = []
+        self.mmco_op = []
+        self.mmco_a = []
+
+def enc_write_sps(w: BitWriter, out: list[int], c: EncCfg):
+    if c.high != 0:
+        bw_u(w, 8, 100)
+        bw_u(w, 8, 0)
+    else:
+        bw_u(w, 8, 66)
+        bw_u(w, 8, 192)
+    bw_u(w, 8, 30)
+    bw_ue(w, 0)
+    if c.high != 0:
+        bw_ue(w, 1)             # chroma_format_idc
+        bw_ue(w, 0)             # bit_depth_luma_minus8
+        bw_ue(w, 0)             # bit_depth_chroma_minus8
+        bw_bit(w, 0)            # qpprime_y_zero_transform_bypass_flag
+        bw_bit(w, 0)            # seq_scaling_matrix_present_flag
+    bw_ue(w, c.log2_max_frame_num - 4)
+    bw_ue(w, c.poc_type)
+    if c.poc_type == 0:
+        bw_ue(w, c.log2_max_poc_lsb - 4)
+    elif c.poc_type == 1:
+        bw_bit(w, 0)            # delta_pic_order_always_zero_flag
+        bw_se(w, -1)            # offset_for_non_ref_pic
+        bw_se(w, 0)             # offset_for_top_to_bottom_field
+        bw_ue(w, c.poc_cycle)
+        i = 0
+        while i < c.poc_cycle:
+            bw_se(w, 2)         # offset_for_ref_frame[i]
+            i = i + 1
+    bw_ue(w, c.num_ref_frames)
+    bw_bit(w, 0)
+    bw_ue(w, c.mbw - 1)
+    bw_ue(w, c.mbh - 1)
+    bw_bit(w, 1)
+    bw_bit(w, 1)
+    if c.crop_l != 0 or c.crop_r != 0 or c.crop_t != 0 or c.crop_b != 0:
+        bw_bit(w, 1)
+        bw_ue(w, c.crop_l)
+        bw_ue(w, c.crop_r)
+        bw_ue(w, c.crop_t)
+        bw_ue(w, c.crop_b)
+    else:
+        bw_bit(w, 0)
+    bw_bit(w, 0)
+    bw_trailing(w)
+    bw_emit_nal(w, out, 3, 7)
+
+def enc_write_pps(w: BitWriter, out: list[int], c: EncCfg):
+    bw_ue(w, 0)
+    bw_ue(w, 0)
+    bw_bit(w, 0)
+    bw_bit(w, 0)
+    bw_ue(w, 0)
+    bw_ue(w, c.num_ref_idx_default - 1)
+    bw_ue(w, 0)
+    bw_bit(w, 0)
+    bw_u(w, 2, 0)
+    bw_se(w, c.init_qp - 26)
+    bw_se(w, 0)
+    bw_se(w, c.chroma_qp_offset)
+    bw_bit(w, c.deblocking_control)
+    bw_bit(w, c.cip)
+    bw_bit(w, 0)
+    if c.high != 0:
+        bw_bit(w, 0)            # transform_8x8_mode_flag
+        bw_bit(w, 0)            # pic_scaling_matrix_present_flag
+        bw_se(w, c.chroma_qp_offset2)
+    bw_trailing(w)
+    bw_emit_nal(w, out, 3, 8)
+
+def enc_slice_header(w: BitWriter, c: EncCfg, s: EncSlice):
+    bw_ue(w, s.first_mb)
+    bw_ue(w, s.slice_type)
+    bw_ue(w, 0)
+    bw_u(w, c.log2_max_frame_num, s.frame_num)
+    if s.nal_type == 5:
+        bw_ue(w, s.idr_pic_id)
+    if c.poc_type == 0:
+        bw_u(w, c.log2_max_poc_lsb, s.poc_lsb)
+    elif c.poc_type == 1:
+        bw_se(w, s.delta_poc0)
+    if s.slice_type == 0:
+        if s.num_ref_idx != 0:
+            bw_bit(w, 1)
+            bw_ue(w, s.num_ref_idx - 1)
+        else:
+            bw_bit(w, 0)
+        if len(s.mod_idc) > 0:
+            bw_bit(w, 1)
+            i = 0
+            while i < len(s.mod_idc):
+                bw_ue(w, s.mod_idc[i])
+                bw_ue(w, s.mod_val[i])
+                i = i + 1
+            bw_ue(w, 3)
+        else:
+            bw_bit(w, 0)
+    if s.ref_idc != 0:
+        if s.nal_type == 5:
+            bw_bit(w, 0)
+            bw_bit(w, 0)
+        elif len(s.mmco_op) > 0:
+            bw_bit(w, 1)
+            i = 0
+            while i < len(s.mmco_op):
+                bw_ue(w, s.mmco_op[i])
+                if s.mmco_op[i] == 1:
+                    bw_ue(w, s.mmco_a[i])
+                i = i + 1
+            bw_ue(w, 0)
+        else:
+            bw_bit(w, 0)
+    bw_se(w, s.qp_delta)
+    if c.deblocking_control == 1:
+        bw_ue(w, s.disable_deblock)
+        if s.disable_deblock != 1:
+            bw_se(w, s.alpha_off)
+            bw_se(w, s.beta_off)
+
+def enc_end_slice(w: BitWriter, out: list[int], s: EncSlice):
+    bw_trailing(w)
+    bw_emit_nal(w, out, s.ref_idc, s.nal_type)
+
+def enc_skip_run(w: BitWriter, n: int):
+    """mb_skip_run of a P slice."""
+    bw_ue(w, n)
+
+def enc_mb_ipcm(w: BitWriter, is_p: int, samples: list[int], off: int):
+    """I_PCM macroblock; samples[off:off+384] = 256 luma (raster), 64 Cb,
+    64 Cr."""
+    if is_p != 0:
+        bw_ue(w, 30)
+    else:
+        bw_ue(w, 25)
+    bw_align_zero(w)
+    i = 0
+    while i < 384:
+        bw_u(w, 8, samples[off + i])
+        i = i + 1
+
+def enc_cavlc_block16(w: BitWriter, lev: list[int], nc: int):
+    """residual_block_cavlc() for a 16-coefficient block given in scan
+    order (9.2, encoder side)."""
+    nz: list[int] = []
+    pos: list[int] = []
+    i = 15
+    while i >= 0:
+        if lev[i] != 0:
+            nz.append(lev[i])
+            pos.append(i)
+        i = i - 1
+    total = len(nz)
+    t1 = 0
+    while t1 < 3 and t1 < total and (nz[t1] == 1 or nz[t1] == -1):
+        t1 = t1 + 1
+    idx = t1 * 17 + total
+    if nc < 2:
+        bw_u(w, CT0_LEN[idx], CT0_CODE[idx])
+    elif nc < 4:
+        bw_u(w, CT1_LEN[idx], CT1_CODE[idx])
+    elif nc < 8:
+        bw_u(w, CT2_LEN[idx], CT2_CODE[idx])
+    elif total == 0:
+        bw_u(w, 6, 3)
+    else:
+        bw_u(w, 6, ((total - 1) << 2) | t1)
+    if total == 0:
+        return
+    i = 0
+    while i < t1:
+        if nz[i] < 0:
+            bw_bit(w, 1)
+        else:
+            bw_bit(w, 0)
+        i = i + 1
+    suffix_length = 0
+    if total > 10 and t1 < 3:
+        suffix_length = 1
+    i = t1
+    while i < total:
+        level = nz[i]
+        code = 0
+        mag = level
+        if level > 0:
+            code = 2 * level - 2
+        else:
+            code = 0 - 2 * level - 1
+            mag = 0 - level
+        if i == t1 and t1 < 3:
+            code = code - 2
+        if suffix_length == 0:
+            if code < 14:
+                bw_u(w, code, 0)
+                bw_bit(w, 1)
+            elif code < 30:
+                bw_u(w, 14, 0)
+                bw_bit(w, 1)
+                bw_u(w, 4, code - 14)
+            else:
+                bw_u(w, 15, 0)
+                bw_bit(w, 1)
+                bw_u(w, 12, code - 30)
+        else:
+            if code < (15 << suffix_length):
+                bw_u(w, code >> suffix_length, 0)
+                bw_bit(w, 1)
+                bw_u(w, suffix_length, code & ((1 << suffix_length) - 1))
+            else:
+                bw_u(w, 15, 0)
+                bw_bit(w, 1)
+                bw_u(w, 12, code - (15 << suffix_length))
+        if suffix_length == 0:
+            suffix_length = 1
+        if mag > (3 << (suffix_length - 1)) and suffix_length < 6:
+            suffix_length = suffix_length + 1
+        i = i + 1
+    total_zeros = pos[0] + 1 - total
+    if total < 16:
+        o = TZ_OFF[total] + total_zeros
+        bw_u(w, TZ_LEN[o], TZ_CODE[o])
+    zeros_left = total_zeros
+    i = 0
+    while i < total - 1 and zeros_left > 0:
+        run = pos[i] - pos[i + 1] - 1
+        row = zeros_left
+        if row > 7:
+            row = 7
+        o = RUN_OFF[row] + run
+        bw_u(w, RUN_LEN[o], RUN_CODE[o])
+        zeros_left = zeros_left - run
+        i = i + 1
+
+def enc_mb_i16(w: BitWriter, is_p: int, pred_mode: int, chroma_mode: int, qp_delta: int, dc_scan: list[int], nc: int):
+    """Intra16x16 macroblock with coded_block_pattern 0: only the luma DC
+    block is transmitted (16 levels in scan order)."""
+    mbt = 1 + pred_mode
+    if is_p != 0:
+        mbt = mbt + 5
+    bw_ue(w, mbt)
+    bw_ue(w, chroma_mode)
+    bw_se(w, qp_delta)
+    enc_cavlc_block16(w, dc_scan, nc)
+
+def enc_mb_p16(w: BitWriter, num_ref_idx: int, ref_idx: int, mvdx: int, mvdy: int):
+    """P_L0_16x16 macroblock without residual."""
+    bw_ue(w, 0)
+    bw_te(w, num_ref_idx - 1, ref_idx)
+    bw_se(w, mvdx)
+    bw_se(w, mvdy)
+    bw_ue(w, 0)
+
+# ---------------------------------------------------------------------------
+# Reference model
+# ---------------------------------------------------------------------------
+
+HADAMARD: list[int] = [1, 1, 1, 1,
+                       1, 1, -1, -1,
+                       1, -1, -1, 1,
+                       1, -1, 1, -1]
+
+class Model:
+    """Decoded pictures as a decoder must produce them. Frame f occupies
+    store[f * fsize : (f + 1) * fsize] as Y (w x h), Cb, Cr (w/2 x h/2)."""
+    w: int
+    h: int
+    fsize: int
+    nframes: int
+    store: list[int]
+    seed: int
+
+    def __init__(self):
+        self.w = 0
+        self.h = 0
+        self.fsize = 0
+        self.nframes = 0
+        self.store = []
+        self.seed = 1
+
+def model_init(m: Model, mbw: int, mbh: int, seed: int):
+    m.w = mbw * 16
+    m.h = mbh * 16
+    m.fsize = m.w * m.h * 3 // 2
+    m.nframes = 0
+    m.store = []
+    m.seed = seed
+
+def model_rand(m: Model, n: int) -> int:
+    """Pseudo-random integer in 0..n-1."""
+    m.seed = (m.seed * 1103515245 + 12345) & 2147483647
+    return (m.seed >> 8) % n
+
+def model_new_frame(m: Model) -> int:
+    i = 0
+    while i < m.fsize:
+        m.store.append(0)
+        i = i + 1
+    m.nframes = m.nframes + 1
+    return m.nframes - 1
+
+def clip8(v: int) -> int:
+    if v < 0:
+        return 0
+    if v > 255:
+        return 255
+    return v
+
+def model_yoff(m: Model, f: int) -> int:
+    return f * m.fsize
+
+def model_uoff(m: Model, f: int) -> int:
+    return f * m.fsize + m.w * m.h
+
+def model_voff(m: Model, f: int) -> int:
+    return f * m.fsize + m.w * m.h + (m.w // 2) * (m.h // 2)
+
+def model_ipcm(m: Model, f: int, mbx: int, mby: int, samples: list[int], off: int):
+    yo = model_yoff(m, f)
+    y = 0
+    while y < 16:
+        x = 0
+        while x < 16:
+            m.store[yo + (mby * 16 + y) * m.w + mbx * 16 + x] = samples[off + y * 16 + x]
+            x = x + 1
+        y = y + 1
+    uo = model_uoff(m, f)
+    vo = model_voff(m, f)
+    cw = m.w // 2
+    y = 0
+    while y < 8:
+        x = 0
+        while x < 8:
+            m.store[uo + (mby * 8 + y) * cw + mbx * 8 + x] = samples[off + 256 + y * 8 + x]
+            m.store[vo + (mby * 8 + y) * cw + mbx * 8 + x] = samples[off + 320 + y * 8 + x]
+            x = x + 1
+        y = y + 1
+
+def model_plane(m: Model, po: int, stride: int, size: int):
+    """Plane prediction (8.3.3.4 for size 16, 8.3.4.4 for size 8) of the
+    block at store[po]."""
+    half = size // 2
+    hh = 0
+    vv = 0
+    i = 0
+    while i < half:
+        hh = hh + (i + 1) * (m.store[po - stride + half + i] - m.store[po - stride + half - 2 - i])
+        vv = vv + (i + 1) * (m.store[po + (half + i) * stride - 1] - m.store[po + (half - 2 - i) * stride - 1])
+        i = i + 1
+    a = 16 * (m.store[po + (size - 1) * stride - 1] + m.store[po - stride + size - 1])
+    b = 0
+    c = 0
+    if size == 16:
+        b = (5 * hh + 32) >> 6
+        c = (5 * vv + 32) >> 6
+    else:
+        b = (34 * hh + 32) >> 6
+        c = (34 * vv + 32) >> 6
+    y = 0
+    while y < size:
+        x = 0
+        while x < size:
+            m.store[po + y * stride + x] = clip8((a + b * (x - (half - 1)) + c * (y - (half - 1)) + 16) >> 5)
+            x = x + 1
+        y = y + 1
+
+def model_pred_block(m: Model, po: int, stride: int, size: int, kind: int, has_left: int, has_top: int):
+    """kind: 0 vertical, 1 horizontal, 2 DC over the whole block, 3 plane."""
+    if kind == 3:
+        model_plane(m, po, stride, size)
+        return
+    dc = 128
+    if kind == 2:
+        st = 0
+        sl = 0
+        i = 0
+        while i < size:
+            if has_top != 0:
+                st = st + m.store[po - stride + i]
+            if has_left != 0:
+                sl = sl + m.store[po + i * stride - 1]
+            i = i + 1
+        if has_top != 0 and has_left != 0:
+            dc = (st + sl + size) // (2 * size)
+        elif has_top != 0:
+            dc = (st + size // 2) // size
+        elif has_left != 0:
+            dc = (sl + size // 2) // size
+    y = 0
+    while y < size:
+        x = 0
+        while x < size:
+            v = dc
+            if kind == 0:
+                v = m.store[po - stride + x]
+            elif kind == 1:
+                v = m.store[po + y * stride - 1]
+            m.store[po + y * stride + x] = v
+            x = x + 1
+        y = y + 1
+
+def model_chroma_dc(m: Model, po: int, stride: int, has_left: int, has_top: int):
+    """Chroma DC prediction of an 8x8 block, per 4x4 quadrant (8.3.4.1-3)."""
+    q = 0
+    while q < 4:
+        qx = q & 1
+        qy = q >> 1
+        st = 0
+        sl = 0
+        i = 0
+        while i < 4:
+            if has_top != 0:
+                st = st + m.store[po - stride + 4 * qx + i]
+            if has_left != 0:
+                sl = sl + m.store[po + (4 * qy + i) * stride - 1]
+            i = i + 1
+        dc = 128
+        use_top = has_top
+        use_left = has_left
+        if qx == 1 and qy == 0 and has_top != 0:
+            use_left = 0
+        if qx == 0 and qy == 1 and has_left != 0:
+            use_top = 0
+        if use_top != 0 and use_left != 0:
+            dc = (st + sl + 4) >> 3
+        elif use_top != 0:
+            dc = (st + 2) >> 2
+        elif use_left != 0:
+            dc = (sl + 2) >> 2
+        y = 0
+        while y < 4:
+            x = 0
+            while x < 4:
+                m.store[po + (4 * qy + y) * stride + 4 * qx + x] = dc
+                x = x + 1
+            y = y + 1
+        q = q + 1
+
+def model_i16(m: Model, f: int, mbx: int, mby: int, pred_mode: int, chroma_mode: int, dc_scan: list[int], qp: int, has_left: int, has_top: int):
+    """Intra16x16 macroblock with only a luma DC block. pred_mode: 0 V, 1 H,
+    2 DC, 3 plane. chroma_mode: 0 DC, 1 H, 2 V, 3 plane."""
+    po = model_yoff(m, f) + (mby * 16) * m.w + mbx * 16
+    model_pred_block(m, po, m.w, 16, pred_mode, has_left, has_top)
+    # 8.5.10: c = inverse scan of the levels, f = A c A, then scaling
+    c: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    t: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    i = 0
+    while i < 16:
+        c[ZIGZAG4[i]] = dc_scan[i]
+        i = i + 1
+    r = 0
+    while r < 4:
+        k = 0
+        while k < 4:
+            s = 0
+            j = 0
+            while j < 4:
+                s = s + HADAMARD[r * 4 + j] * c[j * 4 + k]
+                j = j + 1
+            t[r * 4 + k] = s
+            k = k + 1
+        r = r + 1
+    scale = 16 * NORM_ADJUST[(qp % 6) * 3]
+    r = 0
+    while r < 4:
+        k = 0
+        while k < 4:
+            s = 0
+            j = 0
+            while j < 4:
+                s = s + t[r * 4 + j] * HADAMARD[j * 4 + k]
+                j = j + 1
+            dcy = 0
+            if qp >= 36:
+                dcy = (s * scale) << (qp // 6 - 6)
+            else:
+                dcy = (s * scale + (1 << (5 - qp // 6))) >> (6 - qp // 6)
+            # a block with only a DC coefficient: every residual sample is
+            # (dc + 32) >> 6 (8.5.12 with d = [dc, 0, ...])
+            res = (dcy + 32) >> 6
+            y = 0
+            while y < 4:
+                x = 0
+                while x < 4:
+                    p = po + (r * 4 + y) * m.w + k * 4 + x
+                    m.store[p] = clip8(m.store[p] + res)
+                    x = x + 1
+                y = y + 1
+            k = k + 1
+        r = r + 1
+    cw = m.w // 2
+    comp = 0
+    while comp < 2:
+        co = model_uoff(m, f)
+        if comp == 1:
+            co = model_voff(m, f)
+        cp = co + (mby * 8) * cw + mbx * 8
+        if chroma_mode == 0:
+            model_chroma_dc(m, cp, cw, has_left, has_top)
+        elif chroma_mode == 1:
+            model_pred_block(m, cp, cw, 8, 1, has_left, has_top)
+        elif chroma_mode == 2:
+            model_pred_block(m, cp, cw, 8, 0, has_left, has_top)
+        else:
+            model_plane(m, cp, cw, 8)
+        comp = comp + 1
+
+def model_px(m: Model, base: int, w: int, h: int, x: int, y: int) -> int:
+    """Sample with coordinates clamped to the picture (8.4.2.2.1)."""
+    xx = x
+    yy = y
+    if xx < 0:
+        xx = 0
+    if xx > w - 1:
+        xx = w - 1
+    if yy < 0:
+        yy = 0
+    if yy > h - 1:
+        yy = h - 1
+    return m.store[base + yy * w + xx]
+
+def model_tap_h(m: Model, base: int, x: int, y: int) -> int:
+    """b1 = E - 5F + 20G + 20H - 5I + J on row y, G at x."""
+    w = m.w
+    h = m.h
+    return model_px(m, base, w, h, x - 2, y) - 5 * model_px(m, base, w, h, x - 1, y) + 20 * model_px(m, base, w, h, x, y) + 20 * model_px(m, base, w, h, x + 1, y) - 5 * model_px(m, base, w, h, x + 2, y) + model_px(m, base, w, h, x + 3, y)
+
+def model_tap_v(m: Model, base: int, x: int, y: int) -> int:
+    """h1 = A - 5C + 20G + 20M - 5R + T in column x, G at y."""
+    w = m.w
+    h = m.h
+    return model_px(m, base, w, h, x, y - 2) - 5 * model_px(m, base, w, h, x, y - 1) + 20 * model_px(m, base, w, h, x, y) + 20 * model_px(m, base, w, h, x, y + 1) - 5 * model_px(m, base, w, h, x, y + 2) + model_px(m, base, w, h, x, y + 3)
+
+def model_luma_sample(m: Model, base: int, x: int, y: int, fx: int, fy: int) -> int:
+    """Predicted luma sample for integer position (x, y) and quarter-sample
+    fraction (fx, fy): Table 8-12 with the sample names of Figure 8-4."""
+    w = m.w
+    h = m.h
+    g = model_px(m, base, w, h, x, y)
+    if fx == 0 and fy == 0:
+        return g
+    b = clip8((model_tap_h(m, base, x, y) + 16) >> 5)
+    hh = clip8((model_tap_v(m, base, x, y) + 16) >> 5)
+    mm = clip8((model_tap_v(m, base, x + 1, y) + 16) >> 5)
+    s = clip8((model_tap_h(m, base, x, y + 1) + 16) >> 5)
+    j1 = model_tap_h(m, base, x, y - 2) - 5 * model_tap_h(m, base, x, y - 1) + 20 * model_tap_h(m, base, x, y) + 20 * model_tap_h(m, base, x, y + 1) - 5 * model_tap_h(m, base, x, y + 2) + model_tap_h(m, base, x, y + 3)
+    j = clip8((j1 + 512) >> 10)
+    k = fy * 4 + fx
+    if k == 1:
+        return (g + b + 1) >> 1
+    if k == 2:
+        return b
+    if k == 3:
+        return (model_px(m, base, w, h, x + 1, y) + b + 1) >> 1
+    if k == 4:
+        return (g + hh + 1) >> 1
+    if k == 5:
+        return (b + hh + 1) >> 1
+    if k == 6:
+        return (b + j + 1) >> 1
+    if k == 7:
+        return (b + mm + 1) >> 1
+    if k == 8:
+        return hh
+    if k == 9:
+        return (hh + j + 1) >> 1
+    if k == 10:
+        return j
+    if k == 11:
+        return (j + mm + 1) >> 1
+    if k == 12:
+        return (model_px(m, base, w, h, x, y + 1) + hh + 1) >> 1
+    if k == 13:
+        return (hh + s + 1) >> 1
+    if k == 14:
+        return (j + s + 1) >> 1
+    return (mm + s + 1) >> 1
+
+def model_p16(m: Model, f: int, mbx: int, mby: int, ref_f: int, mvx: int, mvy: int):
+    """P_L0_16x16 without residual: motion compensated copy from frame
+    ref_f with the quarter-sample vector (mvx, mvy)."""
+    yo = model_yoff(m, f)
+    ro = model_yoff(m, ref_f)
+    fx = mvx & 3
+    fy = mvy & 3
+    ix = mvx >> 2
+    iy = mvy >> 2
+    y = 0
+    while y < 16:
+        x = 0
+        while x < 16:
+            px = mbx * 16 + x
+            py = mby * 16 + y
+            m.store[yo + py * m.w + px] = model_luma_sample(m, ro, px + ix, py + iy, fx, fy)
+            x = x + 1
+        y = y + 1
+    cw = m.w // 2
+    ch = m.h // 2
+    cfx = mvx & 7
+    cfy = mvy & 7
+    cix = mvx >> 3
+    ciy = mvy >> 3
+    comp = 0
+    while comp < 2:
+        co = model_uoff(m, f)
+        cr = model_uoff(m, ref_f)
+        if comp == 1:
+            co = model_voff(m, f)
+            cr = model_voff(m, ref_f)
+        y = 0
+        while y < 8:
+            x = 0
+            while x < 8:
+                px = mbx * 8 + x + cix
+                py = mby * 8 + y + ciy
+                a = model_px(m, cr, cw, ch, px, py)
+                b = model_px(m, cr, cw, ch, px + 1, py)
+                c = model_px(m, cr, cw, ch, px, py + 1)
+                e = model_px(m, cr, cw, ch, px + 1, py + 1)
+                m.store[co + (mby * 8 + y) * cw + mbx * 8 + x] = ((8 - cfx) * (8 - cfy) * a + cfx * (8 - cfy) * b + (8 - cfx) * cfy * c + cfx * cfy * e + 32) >> 6
+                x = x + 1
+            y = y + 1
+        comp = comp + 1
+
+def model_copy_frame(m: Model, dst_f: int, src_f: int):
+    i = 0
+    while i < m.fsize:
+        m.store[dst_f * m.fsize + i] = m.store[src_f * m.fsize + i]
+        i = i + 1
+
+def model_emit(m: Model, f: int, crop_r: int, crop_b: int, expect: list[int]):
+    """Append frame f as a cropped raw yuv420p frame (crop offsets in units
+    of 2 luma samples, as in the SPS)."""
+    model_emit_crop(m, f, 0, crop_r, 0, crop_b, expect)
+
+def model_emit_crop(m: Model, f: int, crop_l: int, crop_r: int, crop_t: int, crop_b: int, expect: list[int]):
+    """As model_emit with cropping on all four sides."""
+    ow = m.w - 2 * (crop_l + crop_r)
+    oh = m.h - 2 * (crop_t + crop_b)
+    yo = model_yoff(m, f)
+    y = 0
+    while y < oh:
+        x = 0
+        while x < ow:
+            expect.append(m.store[yo + (y + 2 * crop_t) * m.w + x + 2 * crop_l])
+            x = x + 1
+        y = y + 1
+    cw = m.w // 2
+    comp = 0
+    while comp < 2:
+        co = model_uoff(m, f)
+        if comp == 1:
+            co = model_voff(m, f)
+        y = 0
+        while y < oh // 2:
+            x = 0
+            while x < ow // 2:
+                expect.append(m.store[co + (y + crop_t) * cw + x + crop_l])
+                x = x + 1
+            y = y + 1
+        comp = comp + 1

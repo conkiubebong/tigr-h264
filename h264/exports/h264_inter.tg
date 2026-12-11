@@ -1,0 +1,4 @@
+# Compatibility entry for the public import h264_inter.
+from h264_state import H264Decoder
+from h264.decode.inter_prediction import mc_chroma_plane, mc_copy, mc_copy_within, mc_fetch_patch, mc_filt_h, mc_filt_hv, mc_filt_v, mc_luma, mc_partition, mc_put, mc_put_avg, median3
+from h264.decode.inter_prediction import mv_predict, mv_predict_skip, mv_store
