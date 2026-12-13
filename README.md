@@ -53,11 +53,11 @@ Run `daomai run app.tg`. The example prints `165` and needs no `--path` after in
 
 ## Source checkout layout
 
-The repository keeps the `h264_bits` entry in [`h264/exports/h264_bits.tg`](h264/exports/h264_bits.tg).
+The repository keeps the `h264_bits` entry in [`h264_bits.tg`](h264_bits.tg).
 It re-exports `BitReader` and the reading functions from [`h264/bitstream/reader.tg`](h264/bitstream/reader.tg).
-The release ZIP places `h264_bits.tg` and the other public entry files at its root
-and keeps their implementations under `h264/`. When using a Git checkout directly,
-add both the repository root and its `h264/exports` directory to the search paths.
+`h264_bits.tg` and the other public entry files are at the repository root,
+with their implementations under `h264/`. When using a Git checkout directly,
+add the repository root to the search paths.
 Test fixtures and generators live in `tests/`. Diagnostic commands are in `tools/`.
 
 ## Test
@@ -69,10 +69,10 @@ daomai build test_bits.tg --release -o module-test
 ./module-test
 ```
 
-From this source checkout, the equivalent test uses the export and test-support paths:
+From this source checkout, the equivalent test uses the repository root and test-support paths:
 
 ```sh
-daomai build tests/test_bits.tg --path . --path h264/exports --path tests/support --release -o module-test
+daomai build tests/test_bits.tg --path . --path tests/support --release -o module-test
 ./module-test
 ```
 
@@ -154,7 +154,7 @@ empty list or clear the previous frame before reuse.
 
 ### Source signature index
 
-The following signatures are grouped by implementation file. Use the public entry files in `h264/exports/` to see which names each import exposes.
+The following signatures are grouped by implementation file. Use the public entry files at the repository root to see which names each import exposes.
 
 ### `h264/bitstream/inspection.tg`
 

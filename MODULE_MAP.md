@@ -31,19 +31,19 @@ The bitstream fixture runs on Windows x64 and Linux x64. The frame decoder suppo
 - `h264/decode/state.tg`
 - `h264/entropy/cavlc.tg`
 - `h264/entropy/tables.tg`
-- `h264/exports/h264_bits.tg`
-- `h264/exports/h264_bitwriter.tg`
-- `h264/exports/h264_cavlc.tg`
-- `h264/exports/h264_deblock.tg`
-- `h264/exports/h264_decoder.tg`
-- `h264/exports/h264_info.tg`
-- `h264/exports/h264_inter.tg`
-- `h264/exports/h264_mb.tg`
-- `h264/exports/h264_output.tg`
-- `h264/exports/h264_params.tg`
-- `h264/exports/h264_recon.tg`
-- `h264/exports/h264_state.tg`
-- `h264/exports/h264_tables.tg`
+- `h264_bits.tg`
+- `h264_bitwriter.tg`
+- `h264_cavlc.tg`
+- `h264_deblock.tg`
+- `h264_decoder.tg`
+- `h264_info.tg`
+- `h264_inter.tg`
+- `h264_mb.tg`
+- `h264_output.tg`
+- `h264_params.tg`
+- `h264_recon.tg`
+- `h264_state.tg`
+- `h264_tables.tg`
 
 ## Public API
 
@@ -180,7 +180,7 @@ The bitstream fixture runs on Windows x64 and Linux x64. The frame decoder suppo
 
 ## Public entry points
 
-The ZIP stores each `h264/exports/<name>.tg` at its root as `<name>.tg`.
+Each public entry file `<name>.tg` is at the repository root and at the root of the ZIP.
 
 | Import | Implementation |
 | --- | --- |
@@ -229,45 +229,45 @@ The ZIP stores each `h264/exports/<name>.tg` at its root as `<name>.tg`.
 - `h264/entropy/cavlc.tg` → `h264_bits`
 - `h264/entropy/cavlc.tg` → `h264_state`
 - `h264/entropy/cavlc.tg` → `h264_tables`
-- `h264/exports/h264_bits.tg` → `h264.bitstream.reader`
-- `h264/exports/h264_bits.tg` → `h264_tables`
-- `h264/exports/h264_bitwriter.tg` → `h264.bitstream.writer`
-- `h264/exports/h264_cavlc.tg` → `h264.entropy.cavlc`
-- `h264/exports/h264_cavlc.tg` → `h264_bits`
-- `h264/exports/h264_cavlc.tg` → `h264_state`
-- `h264/exports/h264_cavlc.tg` → `h264_tables`
-- `h264/exports/h264_deblock.tg` → `h264.decode.deblock`
-- `h264/exports/h264_deblock.tg` → `h264_state`
-- `h264/exports/h264_deblock.tg` → `h264_tables`
-- `h264/exports/h264_decoder.tg` → `h264.decode.decoder`
-- `h264/exports/h264_decoder.tg` → `h264_bits`
-- `h264/exports/h264_decoder.tg` → `h264_cavlc`
-- `h264/exports/h264_decoder.tg` → `h264_deblock`
-- `h264/exports/h264_decoder.tg` → `h264_mb`
-- `h264/exports/h264_decoder.tg` → `h264_params`
-- `h264/exports/h264_decoder.tg` → `h264_state`
-- `h264/exports/h264_decoder.tg` → `h264_tables`
-- `h264/exports/h264_info.tg` → `h264.bitstream.inspection`
-- `h264/exports/h264_info.tg` → `h264_bits`
-- `h264/exports/h264_info.tg` → `h264_params`
-- `h264/exports/h264_info.tg` → `h264_state`
-- `h264/exports/h264_inter.tg` → `h264.decode.inter_prediction`
-- `h264/exports/h264_inter.tg` → `h264_state`
-- `h264/exports/h264_mb.tg` → `h264.decode.macroblock`
-- `h264/exports/h264_mb.tg` → `h264_bits`
-- `h264/exports/h264_mb.tg` → `h264_cavlc`
-- `h264/exports/h264_mb.tg` → `h264_inter`
-- `h264/exports/h264_mb.tg` → `h264_recon`
-- `h264/exports/h264_mb.tg` → `h264_state`
-- `h264/exports/h264_mb.tg` → `h264_tables`
-- `h264/exports/h264_output.tg` → `fs`
-- `h264/exports/h264_output.tg` → `h264.decode.output`
-- `h264/exports/h264_output.tg` → `h264_state`
-- `h264/exports/h264_params.tg` → `h264.bitstream.parameters`
-- `h264/exports/h264_params.tg` → `h264_bits`
-- `h264/exports/h264_params.tg` → `h264_state`
-- `h264/exports/h264_recon.tg` → `h264.decode.reconstruction`
-- `h264/exports/h264_recon.tg` → `h264_tables`
-- `h264/exports/h264_state.tg` → `h264.decode.state`
-- `h264/exports/h264_state.tg` → `h264_bits`
-- `h264/exports/h264_tables.tg` → `h264.entropy.tables`
+- `h264_bits.tg` → `h264.bitstream.reader`
+- `h264_bits.tg` → `h264_tables`
+- `h264_bitwriter.tg` → `h264.bitstream.writer`
+- `h264_cavlc.tg` → `h264.entropy.cavlc`
+- `h264_cavlc.tg` → `h264_bits`
+- `h264_cavlc.tg` → `h264_state`
+- `h264_cavlc.tg` → `h264_tables`
+- `h264_deblock.tg` → `h264.decode.deblock`
+- `h264_deblock.tg` → `h264_state`
+- `h264_deblock.tg` → `h264_tables`
+- `h264_decoder.tg` → `h264.decode.decoder`
+- `h264_decoder.tg` → `h264_bits`
+- `h264_decoder.tg` → `h264_cavlc`
+- `h264_decoder.tg` → `h264_deblock`
+- `h264_decoder.tg` → `h264_mb`
+- `h264_decoder.tg` → `h264_params`
+- `h264_decoder.tg` → `h264_state`
+- `h264_decoder.tg` → `h264_tables`
+- `h264_info.tg` → `h264.bitstream.inspection`
+- `h264_info.tg` → `h264_bits`
+- `h264_info.tg` → `h264_params`
+- `h264_info.tg` → `h264_state`
+- `h264_inter.tg` → `h264.decode.inter_prediction`
+- `h264_inter.tg` → `h264_state`
+- `h264_mb.tg` → `h264.decode.macroblock`
+- `h264_mb.tg` → `h264_bits`
+- `h264_mb.tg` → `h264_cavlc`
+- `h264_mb.tg` → `h264_inter`
+- `h264_mb.tg` → `h264_recon`
+- `h264_mb.tg` → `h264_state`
+- `h264_mb.tg` → `h264_tables`
+- `h264_output.tg` → `fs`
+- `h264_output.tg` → `h264.decode.output`
+- `h264_output.tg` → `h264_state`
+- `h264_params.tg` → `h264.bitstream.parameters`
+- `h264_params.tg` → `h264_bits`
+- `h264_params.tg` → `h264_state`
+- `h264_recon.tg` → `h264.decode.reconstruction`
+- `h264_recon.tg` → `h264_tables`
+- `h264_state.tg` → `h264.decode.state`
+- `h264_state.tg` → `h264_bits`
+- `h264_tables.tg` → `h264.entropy.tables`
