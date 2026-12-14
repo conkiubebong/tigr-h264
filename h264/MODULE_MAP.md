@@ -2,11 +2,11 @@
 
 Generated from the current .tg source tree for **tigr-h264**.
 
-- Distribution/import identifiers: `h264_bits, h264_bitwriter, h264_cavlc, h264_deblock, h264_decoder, h264_info, h264_inter, h264_mb, h264_output, h264_params, h264_recon, h264_state, h264_tables`
+- Distribution/import identifiers: `h264, h264_bits, h264_bitwriter, h264_cavlc, h264_deblock, h264_decoder, h264_info, h264_inter, h264_mb, h264_output, h264_params, h264_recon, h264_state, h264_tables`
 
 ## Capabilities
 
-Install with `daomai install tigr-h264`. Imports: [`h264_bits` and 12 other entry points](#public-entry-points). No external Tigr packages. See the [consumer example](README.md#import-after-installation).
+Install with `daomai install tigr-h264`. Imports: [`h264_bits` and 12 other entry points](#public-entry-points). No external Tigr packages. See the [consumer example](../README.md#quick-start).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
@@ -18,6 +18,9 @@ The bitstream fixture runs on Windows x64 and Linux x64. The frame decoder suppo
 
 ## Source ownership
 
+Paths are relative to the repository root.
+
+- `h264/__init__.tg`
 - `h264/bitstream/inspection.tg`
 - `h264/bitstream/parameters.tg`
 - `h264/bitstream/reader.tg`
@@ -180,10 +183,11 @@ The bitstream fixture runs on Windows x64 and Linux x64. The frame decoder suppo
 
 ## Public entry points
 
-Each public entry file `<name>.tg` is at the repository root and at the root of the ZIP.
+Each public entry file `<name>.tg` is at the repository root and at the root of the ZIP. The main entry `h264` is [`h264/__init__.tg`](__init__.tg) and re-exports the parser, writer and decoder API from the `h264_*` entries.
 
 | Import | Implementation |
 | --- | --- |
+| `h264` | `h264/__init__.tg` |
 | `h264_bits` | `h264/bitstream/reader.tg` |
 | `h264_bitwriter` | `h264/bitstream/writer.tg` |
 | `h264_cavlc` | `h264/entropy/cavlc.tg` |
@@ -271,3 +275,4 @@ Each public entry file `<name>.tg` is at the repository root and at the root of 
 - `h264_state.tg` → `h264.decode.state`
 - `h264_state.tg` → `h264_bits`
 - `h264_tables.tg` → `h264.entropy.tables`
+- `h264/__init__.tg` → `h264_bits`, `h264_bitwriter`, `h264_decoder`, `h264_info`, `h264_output`, `h264_params`, `h264_state`

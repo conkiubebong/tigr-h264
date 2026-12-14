@@ -1,0 +1,13 @@
+# tigr-h264 main entry: `from h264 import ...`.
+# Re-exports the parser, writer and decoder API. The lower-level codec
+# building blocks (h264_cavlc, h264_deblock, h264_inter, h264_mb,
+# h264_recon, h264_tables) are imported from their own modules.
+
+from h264_bits import BitReader, br_load_bytes, br_bits_left, br_more_data, br_byte_aligned, br_align, br_peek16, br_skip, br_bit, br_u, br_ue, br_se, br_te, br_me, clz16, annexb_split, nal_forbidden_bit, nal_ref_idc, nal_unit_type
+from h264_bitwriter import BitWriter, bw_reset, bw_bit, bw_u, bw_ue, bw_se, bw_te, bw_bit_count, bw_align_zero, bw_trailing, bw_emit_nal
+from h264_info import StreamInfo, h264_scan_stream, h264_print_info, profile_name
+from h264_params import parse_sps, parse_pps, parse_slice_header, sps_width, sps_height
+from h264_state import H264Decoder, Sps, Pps, SliceHdr, unsup_name, H264_OK, H264_PICTURE, H264_ERR_NONE, H264_ERR_BITSTREAM, H264_ERR_UNSUPPORTED, H264_ERR_MISSING_PS, H264_ERR_MISSING_REF, H264_ERR_INCOMPLETE
+from h264_state import UNSUP_NONE, UNSUP_CABAC, UNSUP_INTERLACE, UNSUP_FMO, UNSUP_ASO, UNSUP_B_SLICE, UNSUP_SP_SI, UNSUP_TRANSFORM_8X8, UNSUP_SCALING_MATRIX, UNSUP_CHROMA_FORMAT, UNSUP_BIT_DEPTH, UNSUP_DATA_PARTITIONING, UNSUP_LONG_TERM, UNSUP_WEIGHTED_PRED, UNSUP_LOSSLESS, UNSUP_FRAME_GAP, UNSUP_PIC_SIZE
+from h264_decoder import h264_init, h264_decode_nal, h264_reset
+from h264_output import MATRIX_BT601, MATRIX_BT709, h264_frame_y, h264_frame_u, h264_frame_v, h264_frame_i420, h264_frame_size_i420, h264_chroma_width, h264_chroma_height, h264_compare_i420, h264_frame_rgb, yuv420_to_rgb, pgm_row, print_pgm, print_ppm, write_pgm, write_ppm
