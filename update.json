@@ -4,8 +4,17 @@
   "summary": "Pure-Tigr H.264 bitstream parser and software decoder for a documented subset of streams, with Annex B splitting.",
   "domain": "video-audio",
   "use_when": "Parse or decode H.264 Annex B video on any platform; for hardware decoding on Windows use tigr_mfdecode.",
-  "keywords": ["h264", "avc", "video decoder", "annex b", "nal", "cavlc", "deblock", "codec"],
-  "latest": "v0.3.0",
+  "keywords": [
+    "h264",
+    "avc",
+    "video decoder",
+    "annex b",
+    "nal",
+    "cavlc",
+    "deblock",
+    "codec"
+  ],
+  "latest": "v0.4.0",
   "versions": {
     "v0.2.2": {
       "dependencies": {},
@@ -16,6 +25,12 @@
     "v0.3.0": {
       "url": "https://github.com/conkiubebong/tigr_h264/releases/download/v0.3.0/tigr_h264-v0.3.0.zip",
       "sha256": "27c814812910585373eb0bb040b159cc0d5f3cff7d02f47c69190f97542f200b",
+      "date": "2026-12-15",
+      "dependencies": {}
+    },
+    "v0.4.0": {
+      "url": "https://github.com/conkiubebong/tigr_h264/releases/download/v0.4.0/tigr_h264-v0.4.0.zip",
+      "sha256": "2698e12d906afed6675e6edde54f11a97e3d4630bcaadeb53c67fde4b6dc60e3",
       "date": "2026-12-15",
       "dependencies": {}
     }
