@@ -1,4 +1,4 @@
-# tigr-h264 main entry: `from h264 import ...`.
+# tigr_h264 main entry: `from h264 import ...`.
 # Re-exports the parser, writer and decoder API. The lower-level codec
 # building blocks (h264_cavlc, h264_deblock, h264_inter, h264_mb,
 # h264_recon, h264_tables) are imported from their own modules.

@@ -1,4 +1,4 @@
-# tigr-h264 / gen_enc_vectors.tg  (test support only)
+# tigr_h264 / gen_enc_vectors.tg  (test support only)
 #
 # Print every stream of the test-vector encoder as hex text:
 #     STREAM <k> <bytes>

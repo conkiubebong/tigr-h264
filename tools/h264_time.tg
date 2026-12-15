@@ -1,4 +1,4 @@
-# tigr-h264 / h264_time.tg
+# tigr_h264 / h264_time.tg
 #
 # Decode-time measurement tool.
 #     h264_time <file.h264> [passes]

@@ -1,4 +1,4 @@
-# tigr-h264 / h264_testenc.tg  (test support only)
+# tigr_h264 / h264_testenc.tg  (test support only)
 #
 # A small H.264 test-vector encoder. It does not compress anything; it emits
 # valid constrained-baseline streams whose decoded content is known exactly:

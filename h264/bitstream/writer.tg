@@ -1,4 +1,4 @@
-# tigr-h264 / h264_bitwriter.tg  (test support only)
+# tigr_h264 / h264_bitwriter.tg  (test support only)
 #
 # Bit writer used by the tests and by the test-vector encoder: fixed-length
 # and Exp-Golomb codes, RBSP trailing bits, and wrapping of an RBSP into an

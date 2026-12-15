@@ -1,4 +1,4 @@
-# tigr-h264 / h264_dump.tg
+# tigr_h264 / h264_dump.tg
 #
 # Command-line tool: decode an Annex-B H.264 file and print selected pictures
 # as plain PPM (P3) images on standard output, one after the other, each

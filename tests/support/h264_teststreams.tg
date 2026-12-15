@@ -1,4 +1,4 @@
-# tigr-h264 / h264_teststreams.tg  (test support only)
+# tigr_h264 / h264_teststreams.tg  (test support only)
 #
 # The test streams built with the test-vector encoder. build_stream(k, out,
 # expect) appends stream k (Annex B) to `out`. For the streams whose decoded

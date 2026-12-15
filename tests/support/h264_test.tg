@@ -1,4 +1,4 @@
-# tigr-h264 / h264_test.tg  (test support only)
+# tigr_h264 / h264_test.tg  (test support only)
 #
 # Pass/fail counting for the test_*.tg scripts. `test_finish` prints the
 # summary line that run_tests.ps1 parses and then asserts, so that a failing

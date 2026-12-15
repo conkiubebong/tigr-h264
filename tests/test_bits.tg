@@ -1,4 +1,4 @@
-# tigr-h264 / test_bits.tg
+# tigr_h264 / test_bits.tg
 #
 # Stage 1: bit reader, emulation prevention, Exp-Golomb, Annex-B splitting.
 # The expected values of the hand-written cases come from the code tables of

@@ -1,4 +1,4 @@
-# tigr-h264 / h264_output.tg
+# tigr_h264 / h264_output.tg
 #
 # Reading decoded pictures out of the decoder: cropped Y, U, V planes
 # (SPS frame cropping, 7.4.2.1.1), I420 byte order for comparison with raw

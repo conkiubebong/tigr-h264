@@ -1,4 +1,4 @@
-# tigr-h264 / h264_info.tg
+# tigr_h264 / h264_info.tg
 #
 # Stream inspection without decoding pictures: NAL unit census, the fields
 # of every SPS and PPS, slice types, and a verdict on whether the stream is

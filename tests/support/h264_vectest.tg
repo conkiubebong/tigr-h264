@@ -1,4 +1,4 @@
-# tigr-h264 / h264_vectest.tg  (test support only)
+# tigr_h264 / h264_vectest.tg  (test support only)
 #
 # Decode an Annex-B file and compare every picture with a raw yuv420p file
 # produced by an independent decoder (the oracle). Used by test_oracle.tg,
