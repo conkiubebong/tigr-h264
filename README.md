@@ -1,11 +1,11 @@
-# tigr-h264
+# tigr_h264
 
 Parse H.264 bitstreams and decode video frames, written in Tigr with no external Tigr packages. The decoder handles a [subset of H.264](h264/docs/supported-streams.md) (CAVLC, progressive, I and P slices) and reports what it cannot decode. The bitstream test runs on Windows x64 and Linux x64.
 
 ## Install
 
 ```sh
-daomai install tigr-h264
+daomai install tigr_h264
 ```
 
 ## Quick start

@@ -1,12 +1,12 @@
 # Module map
 
-Generated from the current .tg source tree for **tigr-h264**.
+Generated from the current .tg source tree for **tigr_h264**.
 
 - Distribution/import identifiers: `h264, h264_bits, h264_bitwriter, h264_cavlc, h264_deblock, h264_decoder, h264_info, h264_inter, h264_mb, h264_output, h264_params, h264_recon, h264_state, h264_tables`
 
 ## Capabilities
 
-Install with `daomai install tigr-h264`. Imports: [`h264_bits` and 12 other entry points](#public-entry-points). No external Tigr packages. See the [consumer example](../README.md#quick-start).
+Install with `daomai install tigr_h264`. Imports: [`h264_bits` and 12 other entry points](#public-entry-points). No external Tigr packages. See the [consumer example](../README.md#quick-start).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |

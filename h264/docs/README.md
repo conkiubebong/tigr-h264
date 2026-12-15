@@ -1,4 +1,4 @@
-# tigr-h264 documentation
+# tigr_h264 documentation
 
 | Page | Read it to |
 | --- | --- |
@@ -17,10 +17,10 @@ The [module map](../MODULE_MAP.md) lists source ownership and import edges.
 Run from the consumer project's directory:
 
 ```sh
-daomai install tigr-h264
+daomai install tigr_h264
 ```
 
-You can also pass the exact ZIP URL from the [latest release](https://github.com/conkiubebong/tigr-h264/releases/latest) to `daomai install`. The distribution is named `tigr-h264`; the imports are named `h264_*`. An installed module needs no `--path`.
+You can also pass the exact ZIP URL from the [latest release](https://github.com/conkiubebong/tigr_h264/releases/latest) to `daomai install`. The distribution is named `tigr_h264`; the imports are named `h264_*`. An installed module needs no `--path`.
 
 ## Main import
 

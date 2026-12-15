@@ -21,7 +21,7 @@ On Windows use `module-test.exe`. The suite checks bit reads, emulation preventi
 
 `tests/gen_enc_vectors.tg` is a generator, not a test: it prints the streams of the test-vector encoder in `tests/support/` as hexadecimal text.
 
-To test an installed package, copy `tests/test_bits.tg` and `tests/support/h264_test.tg` from a checkout into the project where you ran `daomai install tigr-h264`, then build `test_bits.tg` without `--path`.
+To test an installed package, copy `tests/test_bits.tg` and `tests/support/h264_test.tg` from a checkout into the project where you ran `daomai install tigr_h264`, then build `test_bits.tg` without `--path`.
 
 ## Tools
 
