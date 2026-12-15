@@ -1,0 +1,177 @@
+﻿# tigr_h264 / bench_h264.tg
+#
+# Benchmark of the hot paths. Not part of run_tests.ps1.
+#     bench_h264 <file.h264> [passes] [oracle.yuv]
+# Prints one line per measurement:
+#   decode    h264_decode_nal() over all NAL units (ms per picture, MB/s)
+#   i420      h264_frame_i420() of the last picture
+#   rgb       h264_frame_rgb() of the last picture (BT.601 limited range)
+#   deblock   deblock_picture() on the last picture (timing only)
+#   bits      br_ue + br_se over a stream buffer (million codes per second)
+#   idct      idct4x4_add on one block (million blocks per second)
+# and one CHECKSUM line: an FNV-1a hash of every decoded picture (I420) and
+# of the RGB conversion of the last picture. The checksum must not change
+# when the code is optimised. With a third argument (a raw yuv420p file from\n# an independent decoder) it also reports ORACLE: samples that differ.
+# Compare with: ffmpeg -benchmark -threads 1 -i x.h264 -f null -
+
+import sys
+import time
+import fs
+from h264_bits import annexb_split, BitReader, br_load_bytes, br_ue, br_se
+from h264_state import H264Decoder, H264_PICTURE
+from h264_decoder import h264_init, h264_decode_nal
+from h264_output import h264_frame_i420, h264_frame_rgb, MATRIX_BT601, h264_frame_i420_into, h264_frame_rgb_into, h264_frame_size_i420
+from h264_deblock import deblock_picture
+from h264_recon import idct4x4_add
+
+def fnv(h: int, v: int) -> int:
+    return ((h ^ v) * 16777619) & 0xFFFFFFFF
+
+def fnv_list(h: int, xs: list[int]) -> int:
+    for v in xs:
+        h = fnv(h, v)
+    return h
+
+def main():
+    path = sys.argv[1]
+    repeat = 1
+    if len(sys.argv) > 2:
+        repeat = int(sys.argv[2])
+    data: list[int] = fs.read_bytes(path)
+    starts: list[int] = []
+    ends: list[int] = []
+    nn = annexb_split(data, starts, ends)
+    pictures = 0
+    mbs = 0
+    spent = 0.0
+    hsh = 2166136261
+    ref: list[int] = []
+    bad = 0
+    off = 0
+    if len(sys.argv) > 3:
+        ref = fs.read_bytes(sys.argv[3])
+    d = H264Decoder()
+    k = 0
+    while k < repeat:
+        d = H264Decoder()
+        h264_init(d)
+        j = 0
+        while j < nn:
+            t0 = time.monotonic()
+            rc = h264_decode_nal(d, data, starts[j], ends[j])
+            spent = spent + (time.monotonic() - t0)
+            if rc == H264_PICTURE:
+                pictures = pictures + 1
+                mbs = mbs + d.mbw * d.mbh
+                if k == 0:
+                    fr: list[int] = []
+                    h264_frame_i420(d, fr)
+                    hsh = fnv_list(hsh, fr)
+                    if len(ref) > 0:
+                        q = 0
+                        while q < len(fr):
+                            if off + q >= len(ref) or fr[q] != ref[off + q]:
+                                bad = bad + 1
+                            q = q + 1
+                        off = off + len(fr)
+            j = j + 1
+        k = k + 1
+    ms = spent * 1000.0 / pictures
+    print("decode   " + path + " " + str(d.out_width) + "x" + str(d.out_height) + " pictures=" + str(pictures // repeat) + " ms/picture=" + str(ms) + " MB/s=" + str(int(mbs / spent)))
+    # output paths on the last picture
+    n = 20
+    t0 = time.monotonic()
+    i = 0
+    while i < n:
+        fr2: list[int] = []
+        h264_frame_i420(d, fr2)
+        i = i + 1
+    print("i420     ms/picture=" + str((time.monotonic() - t0) * 1000.0 / n))
+    t0 = time.monotonic()
+    i = 0
+    rgb: list[int] = []
+    while i < n:
+        rgb = []
+        h264_frame_rgb(d, rgb, MATRIX_BT601, 0)
+        i = i + 1
+    print("rgb      ms/picture=" + str((time.monotonic() - t0) * 1000.0 / n))
+    hsh = fnv_list(hsh, rgb)
+    buf: list[int] = [0] * h264_frame_size_i420(d)
+    t0 = time.monotonic()
+    i = 0
+    while i < n:
+        h264_frame_i420_into(d, buf, 0)
+        i = i + 1
+    print("i420_into ms/picture=" + str((time.monotonic() - t0) * 1000.0 / n))
+    hsh = fnv_list(hsh, buf)
+    rbuf: list[int] = [0] * (d.out_width * d.out_height * 3)
+    t0 = time.monotonic()
+    i = 0
+    while i < n:
+        h264_frame_rgb_into(d, rbuf, 0, MATRIX_BT601, 0)
+        i = i + 1
+    print("rgb_into ms/picture=" + str((time.monotonic() - t0) * 1000.0 / n))
+    hsh = fnv(hsh, 1)
+    if len(rbuf) != len(rgb):
+        hsh = fnv(hsh, 99)
+    k2 = 0
+    while k2 < len(rbuf):
+        if rbuf[k2] != rgb[k2]:
+            hsh = fnv(hsh, 98)
+        k2 = k2 + 1
+    t0 = time.monotonic()
+    i = 0
+    while i < n:
+        deblock_picture(d)
+        i = i + 1
+    print("deblock  ms/picture=" + str((time.monotonic() - t0) * 1000.0 / n))
+    # bit reader: Exp-Golomb codes over the file's first NAL unit, repeated
+    r = BitReader()
+    br_load_bytes(r, data, starts[0], ends[0])
+    t0 = time.monotonic()
+    total = 0
+    acc = 0
+    rep = 0
+    while rep < 200:
+        r.pos = 0
+        r.err = 0
+        c = 0
+        while c < 2000:
+            acc = acc + br_ue(r) + br_se(r)
+            if r.err != 0:
+                r.pos = 0
+                r.err = 0
+            c = c + 1
+        total = total + 4000
+        rep = rep + 1
+    secs = time.monotonic() - t0
+    print("bits     Mcodes/s=" + str(total / secs / 1000000.0))
+    hsh = fnv(hsh, acc & 0xFFFFFFFF)
+    # idct
+    coef: list[int] = []
+    i = 0
+    while i < 16:
+        coef.append(0)
+        i = i + 1
+    plane: list[int] = []
+    i = 0
+    while i < 64:
+        plane.append(100)
+        i = i + 1
+    t0 = time.monotonic()
+    i = 0
+    nb = 1000000
+    while i < nb:
+        coef[0] = 64 + (i & 7)
+        coef[1] = 20
+        coef[5] = -9
+        idct4x4_add(coef, 0, plane, 9, 8)
+        i = i + 1
+    secs = time.monotonic() - t0
+    print("idct     Mblocks/s=" + str(nb / secs / 1000000.0))
+    hsh = fnv_list(hsh, plane)
+    if len(ref) > 0:
+        print("ORACLE differing samples=" + str(bad) + " bytes_left=" + str(len(ref) - off))
+    print("CHECKSUM " + str(hsh))
+
+main()

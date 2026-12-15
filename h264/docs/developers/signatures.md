@@ -130,6 +130,7 @@ Function signatures grouped by implementation file (paths from the repository ro
 - `def h264_frame_u(d: H264Decoder, out: list[int]) -> int:`
 - `def h264_frame_v(d: H264Decoder, out: list[int]) -> int:`
 - `def h264_frame_i420(d: H264Decoder, out: list[int]) -> int:`
+- `def h264_frame_i420_into(d: H264Decoder, out: list[int], off: int) -> int:`
 - `def h264_frame_size_i420(d: H264Decoder) -> int:`
 - `def h264_compare_i420(d: H264Decoder, ref: list[int], off: int) -> int:`
 - `def yuv420_to_rgb(yp: list[int], up: list[int], vp: list[int], w: int, h: int, rgb: list[int], matrix: int, full_range: int):`
@@ -139,6 +140,8 @@ Function signatures grouped by implementation file (paths from the repository ro
 - `def write_pgm(path: str, plane: list[int], w: int, h: int):`
 - `def write_ppm(path: str, rgb: list[int], w: int, h: int):`
 - `def h264_frame_rgb(d: H264Decoder, rgb: list[int], matrix: int, full_range: int):`
+- `def h264_frame_rgb_into(d: H264Decoder, rgb: list[int], off: int, matrix: int, full_range: int) -> int:`
+- `def yuv_rgb_core(yp: list[int], yb: int, ys: int, up: list[int], vp: list[int], cb: int, cs: int, w: int, h: int, rgb: list[int], ro: int, matrix: int, full_range: int):`
 
 ## `h264/decode/reconstruction.tg`
 

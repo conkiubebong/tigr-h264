@@ -138,6 +138,78 @@ def h264_compare_i420(d: H264Decoder, ref: list[int], off: int) -> int:
 # YUV -> RGB reference conversion
 # ---------------------------------------------------------------------------
 
+def yuv_rgb_core(yp: list[int], yb: int, ys: int, up: list[int], vp: list[int], cb: int, cs: int, w: int, h: int, rgb: list[int], ro: int, matrix: int, full_range: int):
+    """Write w*h RGB triples to rgb[ro..ro + 3*w*h) (the list must be long
+    enough) from a 4:2:0 picture whose luma starts at yp[yb] with row stride
+    ys and whose chroma planes start at up[cb] / vp[cb] with row stride cs.
+    Chroma is taken from the nearest sample (index x >> 1, y >> 1); the
+    arithmetic is the 16-bit fixed point of yuv420_to_rgb."""
+    cy = 76309
+    crv = 104597
+    cgu = 25675
+    cgv = 53279
+    cbu = 132201
+    yoff = 16
+    if matrix == MATRIX_BT709:
+        crv = 117489
+        cgu = 13975
+        cgv = 34925
+        cbu = 138438
+    if full_range != 0:
+        cy = 65536
+        yoff = 0
+        if matrix == MATRIX_BT709:
+            crv = 103206
+            cgu = 12276
+            cgv = 30679
+            cbu = 121609
+        else:
+            crv = 91881
+            cgu = 22554
+            cgv = 46802
+            cbu = 116130
+    o = ro
+    j = 0
+    while j < h:
+        yrow = yb + j * ys
+        crow = cb + (j >> 1) * cs
+        i = 0
+        while i < w:
+            ci = crow + (i >> 1)
+            u = up[ci] - 128
+            v = vp[ci] - 128
+            dr = crv * v + 32768
+            dg = 32768 - cgu * u - cgv * v
+            db = cbu * u + 32768
+            n = 2
+            if i + 1 >= w:
+                n = 1
+            k = 0
+            while k < n:
+                yy = (yp[yrow + i + k] - yoff) * cy
+                r = (yy + dr) >> 16
+                g = (yy + dg) >> 16
+                b = (yy + db) >> 16
+                if r < 0:
+                    r = 0
+                elif r > 255:
+                    r = 255
+                if g < 0:
+                    g = 0
+                elif g > 255:
+                    g = 255
+                if b < 0:
+                    b = 0
+                elif b > 255:
+                    b = 255
+                rgb[o] = r
+                rgb[o + 1] = g
+                rgb[o + 2] = b
+                o = o + 3
+                k = k + 1
+            i = i + 2
+        j = j + 1
+
 def yuv420_to_rgb(yp: list[int], up: list[int], vp: list[int], w: int, h: int, rgb: list[int], matrix: int, full_range: int):
     """Append w*h RGB triples (R, G, B, each 0..255) for a 4:2:0 picture
     given as separate planes (chroma planes (w+1)/2 x (h+1)/2).
@@ -255,6 +327,15 @@ def write_ppm(path: str, rgb: list[int], w: int, h: int):
         y = y + 1
     fs.write_text(path, text)
 
+def h264_frame_rgb_into(d: H264Decoder, rgb: list[int], off: int, matrix: int, full_range: int) -> int:
+    """Write the last decoded picture as RGB triples to rgb[off..]; the list
+    must hold at least off + 3 * out_width * out_height entries. Returns
+    the number of entries written. No intermediate planes are built."""
+    ybase = d.out_slot * d.ysize + d.crop_t * d.width + d.crop_l
+    cbase = d.out_slot * d.csize + (d.crop_t >> 1) * d.cwidth + (d.crop_l >> 1)
+    yuv_rgb_core(d.pool_y, ybase, d.width, d.pool_u, d.pool_v, cbase, d.cwidth, d.out_width, d.out_height, rgb, off, matrix, full_range)
+    return d.out_width * d.out_height * 3
+
 def h264_frame_rgb(d: H264Decoder, rgb: list[int], matrix: int, full_range: int):
     """Append the last decoded picture as RGB triples."""
     yp: list[int] = []
@@ -264,3 +345,43 @@ def h264_frame_rgb(d: H264Decoder, rgb: list[int], matrix: int, full_range: int)
     h264_frame_u(d, up)
     h264_frame_v(d, vp)
     yuv420_to_rgb(yp, up, vp, d.out_width, d.out_height, rgb, matrix, full_range)
+
+def h264_frame_i420_into(d: H264Decoder, out: list[int], off: int) -> int:
+    """Write Y, then U, then V (raw yuv420p layout) to out[off..]; the list
+    must hold at least off + h264_frame_size_i420(d) entries. Returns the
+    sample count."""
+    o = off
+    base = d.out_slot * d.ysize
+    y = 0
+    while y < d.out_height:
+        p = base + (y + d.crop_t) * d.width + d.crop_l
+        x = 0
+        while x < d.out_width:
+            out[o + x] = d.pool_y[p + x]
+            x = x + 1
+        o = o + d.out_width
+        y = y + 1
+    cw = (d.out_width + 1) >> 1
+    ch = (d.out_height + 1) >> 1
+    cbase = d.out_slot * d.csize
+    cl = d.crop_l >> 1
+    ct = d.crop_t >> 1
+    y = 0
+    while y < ch:
+        p = cbase + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            out[o + x] = d.pool_u[p + x]
+            x = x + 1
+        o = o + cw
+        y = y + 1
+    y = 0
+    while y < ch:
+        p = cbase + (y + ct) * d.cwidth + cl
+        x = 0
+        while x < cw:
+            out[o + x] = d.pool_v[p + x]
+            x = x + 1
+        o = o + cw
+        y = y + 1
+    return o - off
