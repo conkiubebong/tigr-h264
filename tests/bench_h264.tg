@@ -44,6 +44,7 @@ def main():
     pictures = 0
     mbs = 0
     spent = 0.0
+    best = 1000000.0
     hsh = 2166136261
     ref: list[int] = []
     bad = 0
@@ -53,6 +54,7 @@ def main():
     d = H264Decoder()
     k = 0
     while k < repeat:
+        pass_t = spent
         d = H264Decoder()
         h264_init(d)
         j = 0
@@ -75,9 +77,11 @@ def main():
                             q = q + 1
                         off = off + len(fr)
             j = j + 1
+        if spent - pass_t < best:
+            best = spent - pass_t
         k = k + 1
-    ms = spent * 1000.0 / pictures
-    print("decode   " + path + " " + str(d.out_width) + "x" + str(d.out_height) + " pictures=" + str(pictures // repeat) + " ms/picture=" + str(ms) + " MB/s=" + str(int(mbs / spent)))
+    ms = best * 1000.0 / (pictures // repeat)
+    print("decode   " + path + " " + str(d.out_width) + "x" + str(d.out_height) + " pictures=" + str(pictures // repeat) + " best ms/picture=" + str(ms) + " MB/s=" + str(int(mbs / repeat / best)))
     # output paths on the last picture
     n = 20
     t0 = time.monotonic()
