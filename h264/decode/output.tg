@@ -355,10 +355,7 @@ def h264_frame_i420_into(d: H264Decoder, out: list[int], off: int) -> int:
     y = 0
     while y < d.out_height:
         p = base + (y + d.crop_t) * d.width + d.crop_l
-        x = 0
-        while x < d.out_width:
-            out[o + x] = d.pool_y[p + x]
-            x = x + 1
+        out.copy_from(d.pool_y, p, o, d.out_width)
         o = o + d.out_width
         y = y + 1
     cw = (d.out_width + 1) >> 1
@@ -369,19 +366,13 @@ def h264_frame_i420_into(d: H264Decoder, out: list[int], off: int) -> int:
     y = 0
     while y < ch:
         p = cbase + (y + ct) * d.cwidth + cl
-        x = 0
-        while x < cw:
-            out[o + x] = d.pool_u[p + x]
-            x = x + 1
+        out.copy_from(d.pool_u, p, o, cw)
         o = o + cw
         y = y + 1
     y = 0
     while y < ch:
         p = cbase + (y + ct) * d.cwidth + cl
-        x = 0
-        while x < cw:
-            out[o + x] = d.pool_v[p + x]
-            x = x + 1
+        out.copy_from(d.pool_v, p, o, cw)
         o = o + cw
         y = y + 1
     return o - off
