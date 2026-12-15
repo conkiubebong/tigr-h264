@@ -1,6 +1,10 @@
 {
   "name": "tigr_h264",
   "description": "Parse H.264 bitstreams and decode video frames.",
+  "summary": "Pure-Tigr H.264 bitstream parser and software decoder for a documented subset of streams, with Annex B splitting.",
+  "domain": "video-audio",
+  "use_when": "Parse or decode H.264 Annex B video on any platform; for hardware decoding on Windows use tigr_mfdecode.",
+  "keywords": ["h264", "avc", "video decoder", "annex b", "nal", "cavlc", "deblock", "codec"],
   "latest": "v0.3.0",
   "versions": {
     "v0.2.2": {
