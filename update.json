@@ -1,13 +1,19 @@
 {
   "name": "tigr_h264",
   "description": "Parse H.264 bitstreams and decode video frames.",
-  "latest": "v0.2.2",
+  "latest": "v0.3.0",
   "versions": {
     "v0.2.2": {
       "dependencies": {},
       "url": "https://github.com/conkiubebong/tigr-h264/releases/download/v0.2.2/tigr-h264-v0.2.2.zip",
       "sha256": "36329d1f0c1e6c18cb76cf6a40f380e74682dadbae2653f489bdde3d760f8412",
       "date": "2026-12-11"
+    },
+    "v0.3.0": {
+      "url": "https://github.com/conkiubebong/tigr_h264/releases/download/v0.3.0/tigr_h264-v0.3.0.zip",
+      "sha256": "27c814812910585373eb0bb040b159cc0d5f3cff7d02f47c69190f97542f200b",
+      "date": "2026-12-15",
+      "dependencies": {}
     }
   },
   "imports": [
@@ -27,7 +33,6 @@
     "h264_tables"
   ],
   "verified_targets": [
-    "windows-x64",
-    "linux-x64"
+    "windows-x64"
   ]
 }
