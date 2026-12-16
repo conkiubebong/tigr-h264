@@ -7,12 +7,14 @@ $out = Join-Path ([IO.Path]::GetTempPath()) ('tigr_h264-tests-' + [guid]::NewGui
 New-Item -ItemType Directory $out | Out-Null
 $failed = 0
 
-$exe = Join-Path $out 'test_bits.exe'
-& $Daomai build (Join-Path $PSScriptRoot 'test_bits.tg') --path $root --path (Join-Path $PSScriptRoot 'support') --release -o $exe
-if ($LASTEXITCODE -ne 0) { Write-Host 'FAILED test_bits (build)'; $failed++ }
-else {
-    & $exe
-    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED test_bits (exit $LASTEXITCODE)"; $failed++ }
+foreach ($test in @('test_bits', 'test_limits')) {
+    $exe = Join-Path $out "$test.exe"
+    & $Daomai build (Join-Path $PSScriptRoot "$test.tg") --path $root --path (Join-Path $PSScriptRoot 'support') --strict --release -o $exe
+    if ($LASTEXITCODE -ne 0) { Write-Host "FAILED $test (build)"; $failed++ }
+    else {
+        & $exe
+        if ($LASTEXITCODE -ne 0) { Write-Host "FAILED $test (exit $LASTEXITCODE)"; $failed++ }
+    }
 }
 
 Remove-Item -Recurse -Force $out

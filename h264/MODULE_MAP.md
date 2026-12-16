@@ -111,6 +111,7 @@ Paths are relative to the repository root.
 - `h264/decode/decoder.tg` — `free_oldest_short(d: H264Decoder)`
 - `h264/decode/decoder.tg` — `h264_decode_nal(d: H264Decoder, data: list[int], start: int, end: int)`
 - `h264/decode/decoder.tg` — `h264_init(d: H264Decoder)`
+- `h264/decode/decoder.tg` — `h264_release_frames(d: H264Decoder) -> None`
 - `h264/decode/decoder.tg` — `h264_reset(d: H264Decoder)`
 - `h264/decode/decoder.tg` — `start_picture(d: H264Decoder, nal_type: int, ref_idc: int)`
 - `h264/decode/inter_prediction.tg` — `mc_chroma_plane(pool: list[int], sbase: int, dbase: int, cw: int, ch: int, x0: int, y0: int, w: int, h: int, mx: int, my: int)`

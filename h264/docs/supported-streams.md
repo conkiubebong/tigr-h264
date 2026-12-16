@@ -32,7 +32,13 @@ A refused stream returns `-H264_ERR_UNSUPPORTED`. `decoder.unsup` holds the reas
 | `UNSUP_FRAME_GAP` | gap in `frame_num` when the SPS allows gaps |
 | `UNSUP_PIC_SIZE` | above the size limits below |
 
-Size limits: at most `MAX_MB_DIM` (256) macroblocks, 4096 samples, per side; at most `MAX_FRAME_MBS` (8704) macroblocks per frame; `max_num_ref_frames` at most `MAX_DPB_MBS` (34816) divided by the macroblocks per frame.
+The decoder accepts progressive UHD 3840×2160 and DCI 4096×2160 when the
+stream uses the features listed above. The coded dimensions may be at most
+256 macroblocks per side and `MAX_FRAME_MBS` (36,864) per picture. The
+reference count is limited to 16 and to `MAX_DPB_MBS` (184,320) divided by
+the number of macroblocks per picture. These are allocation limits. At UHD,
+up to five short-term references fit in the decoded picture buffer, with
+one additional slot for the picture being decoded.
 
 Slices marked redundant (`redundant_pic_cnt` above 0) are ignored. SEI, access unit delimiters and other NAL types the decoder does not need are skipped.
 

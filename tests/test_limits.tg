@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Exercise SPS resource limits and sequence buffer initialization."""
+
+from h264_bits import BitReader, annexb_split, br_load_bytes
+from h264_bitwriter import BitWriter, bw_bit, bw_emit_nal, bw_trailing, bw_u, bw_ue
+from h264_decoder import alloc_sequence, h264_init, h264_release_frames, start_picture
+from h264_params import Sps, parse_sps
+from h264_state import H264Decoder, H264_ERR_BITSTREAM, H264_ERR_UNSUPPORTED, UNSUP_LONG_TERM, UNSUP_NONE, UNSUP_PIC_SIZE
+from h264_test import TestCtx, check_eq, test_finish
+
+
+def check_sps(t: TestCtx, name: str, mb_width: int, mb_height: int, references: int, reason: int) -> None:
+    writer: BitWriter = BitWriter()
+    bw_u(writer, 8, 66)  # Baseline profile
+    bw_u(writer, 8, 64)  # constraint_set1_flag
+    bw_u(writer, 8, 51)  # Level 5.1
+    bw_ue(writer, 0)     # SPS id
+    bw_ue(writer, 0)     # log2_max_frame_num_minus4
+    bw_ue(writer, 2)     # pic_order_cnt_type
+    bw_ue(writer, references)
+    bw_bit(writer, 0)   # gaps_in_frame_num_value_allowed_flag
+    bw_ue(writer, mb_width - 1)
+    bw_ue(writer, mb_height - 1)
+    bw_bit(writer, 1)   # frame_mbs_only_flag
+    bw_bit(writer, 1)   # direct_8x8_inference_flag
+    bw_bit(writer, 0)   # frame_cropping_flag
+    bw_bit(writer, 0)   # vui_parameters_present_flag
+    bw_trailing(writer)
+    data: list[int] = []
+    bw_emit_nal(writer, data, 3, 7)
+    starts: list[int] = []
+    ends: list[int] = []
+    check_eq(t, name + " NAL", annexb_split(data, starts, ends), 1)
+    reader: BitReader = BitReader()
+    br_load_bytes(reader, data, starts[0] + 1, ends[0])
+    sps: Sps = Sps()
+    check_eq(t, name + " SPS", parse_sps(reader, sps), 0)
+    check_eq(t, name + " resource status", sps.unsup, reason)
+
+
+def check_allocation(t: TestCtx) -> None:
+    decoder: H264Decoder = H264Decoder()
+    h264_init(decoder)
+    decoder.sps.mb_width = 240
+    decoder.sps.mb_height = 135
+    decoder.sps.max_num_ref_frames = 5
+    check_eq(t, "invalid IDR", start_picture(decoder, 5, 0), -H264_ERR_BITSTREAM)
+    check_eq(t, "no allocation for invalid IDR", len(decoder.pool_y), 0)
+    decoder.sh.long_term_reference_flag = 1
+    check_eq(t, "unsupported IDR", start_picture(decoder, 5, 3), -H264_ERR_UNSUPPORTED)
+    check_eq(t, "unsupported IDR reason", decoder.unsup, UNSUP_LONG_TERM)
+    check_eq(t, "no allocation for unsupported IDR", len(decoder.pool_y), 0)
+
+    decoder.sps.mb_width = 2
+    decoder.sps.mb_height = 1
+    alloc_sequence(decoder, 3)
+    check_eq(t, "initial luma length", len(decoder.pool_y), 1536)
+    check_eq(t, "initial chroma length", len(decoder.pool_u), 384)
+    decoder.pool_y[0] = 83
+    decoder.pool_u[0] = 97
+    decoder.pool_v[len(decoder.pool_v) - 1] = 107
+    alloc_sequence(decoder, 2)
+    check_eq(t, "new luma length", len(decoder.pool_y), 1024)
+    check_eq(t, "new chroma length", len(decoder.pool_v), 256)
+    check_eq(t, "luma first", decoder.pool_y[0], 0)
+    check_eq(t, "chroma first", decoder.pool_u[0], 0)
+    check_eq(t, "chroma last", decoder.pool_v[255], 0)
+    check_eq(t, "motion grid default", decoder.refidx[0], -1)
+    decoder.sps_tab[0] = 13
+    h264_release_frames(decoder)
+    check_eq(t, "released luma", len(decoder.pool_y), 0)
+    check_eq(t, "released chroma", len(decoder.pool_v), 0)
+    check_eq(t, "released output slot", decoder.out_slot, -1)
+    check_eq(t, "release preserves parameter sets", decoder.sps_tab[0], 13)
+    check_eq(t, "release requires IDR", decoder.wait_idr, 1)
+    decoder.sps.max_num_ref_frames = 1
+    decoder.sps.log2_max_frame_num = 4
+    decoder.sh.long_term_reference_flag = 0
+    check_eq(t, "IDR after release", start_picture(decoder, 5, 3), 0)
+    check_eq(t, "reallocated luma", len(decoder.pool_y), 1024)
+
+
+def main() -> None:
+    t: TestCtx = TestCtx()
+    check_sps(t, "UHD with 5 references", 240, 135, 5, UNSUP_NONE)
+    check_sps(t, "UHD with 6 references", 240, 135, 6, UNSUP_PIC_SIZE)
+    check_sps(t, "DCI 4K", 256, 135, 5, UNSUP_NONE)
+    check_sps(t, "maximum coded area", 256, 144, 5, UNSUP_NONE)
+    check_sps(t, "area overflow", 256, 145, 1, UNSUP_PIC_SIZE)
+    check_sps(t, "side overflow", 257, 1, 1, UNSUP_PIC_SIZE)
+    check_allocation(t)
+    test_finish(t, "test_limits")
+
+
+main()

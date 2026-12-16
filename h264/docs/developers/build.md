@@ -13,11 +13,13 @@ When you use a checkout directly, add the repository root to the search path. `u
 From the repository root:
 
 ```sh
-daomai build tests/test_bits.tg --path . --path tests/support --release -o module-test
+daomai build tests/test_bits.tg --path . --path tests/support --strict --release -o module-test
 ./module-test
+daomai build tests/test_limits.tg --path . --path tests/support --strict --release -o limits-test
+./limits-test
 ```
 
-On Windows use `module-test.exe`. The suite checks bit reads, emulation prevention, Exp-Golomb coding and Annex B boundaries, on Windows x64 and Linux x64. It covers the bitstream API, not the frame decoder.
+On Windows use `module-test.exe` and `limits-test.exe`. The suites cover bit reads, emulation prevention, Exp-Golomb coding, Annex B boundaries, decoded picture buffer limits and sequence allocation.
 
 `tests/gen_enc_vectors.tg` is a generator, not a test: it prints the streams of the test-vector encoder in `tests/support/` as hexadecimal text.
 

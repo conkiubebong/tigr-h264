@@ -81,6 +81,7 @@ Function signatures grouped by implementation file (paths from the repository ro
 - `def finish_picture(d: H264Decoder):`
 - `def decode_slice(d: H264Decoder, nal_type: int, ref_idc: int) -> int:`
 - `def h264_decode_nal(d: H264Decoder, data: list[int], start: int, end: int) -> int:`
+- `def h264_release_frames(d: H264Decoder) -> None:`
 - `def h264_reset(d: H264Decoder):`
 
 ## `h264/decode/inter_prediction.tg`

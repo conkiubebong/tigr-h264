@@ -7,4 +7,4 @@ from h264_cavlc import cavlc_init
 from h264_mb import decode_slice_data
 from h264_deblock import deblock_picture
 from h264.decode.decoder import abandon_picture, alloc_sequence, build_ref_list, compute_pic_nums, count_short, decode_slice, find_short, finish_picture, free_all_slots, free_oldest_short, h264_decode_nal, h264_init
-from h264.decode.decoder import h264_reset, start_picture
+from h264.decode.decoder import h264_release_frames, h264_reset, start_picture

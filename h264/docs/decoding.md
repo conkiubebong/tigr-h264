@@ -161,7 +161,7 @@ main()
 
 | Import | Symbols | Behavior |
 | --- | --- | --- |
-| `h264_decoder` | `h264_init`, `h264_decode_nal`, `h264_reset` | Initialize scratch state, decode one NAL unit, and drop the picture in progress and all references. Parameter sets are kept; the next picture must be an IDR. |
+| `h264_decoder` | `h264_init`, `h264_decode_nal`, `h264_reset`, `h264_release_frames` | Initialize scratch state, decode one NAL unit, and reset the decoder. Release disposes of picture, macroblock and NAL buffers. Reset keeps buffers for reuse. Both retain parameter sets and require an IDR before decoding resumes. |
 | `h264_decoder` | `alloc_sequence`, `free_all_slots`, `compute_pic_nums`, `find_short`, `count_short`, `free_oldest_short`, `build_ref_list` | Manage the frame store and derive short-term references for a P slice. |
 | `h264_decoder` | `abandon_picture`, `start_picture`, `decode_slice`, `finish_picture` | Picture and slice stages, including filtering and publishing a completed frame. |
 | `h264_state` | `H264Decoder`, `Sps`, `Pps`, `SliceHdr` | The decode session, sequence parameters, picture parameters and current slice header. |
